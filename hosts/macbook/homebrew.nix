@@ -12,6 +12,7 @@
       # gui apps
       "skim"
       "slack"
+      "zulip"
       "zoom"
       "spotify"
       "whatsapp"
