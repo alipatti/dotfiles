@@ -24,6 +24,7 @@
     zstd
     p7zip # 7z
     pdf2md # apps/pdf2md
+    elan # lean and lake, at the version in each project's lean-toolchain
 
     # fonts. home-manager installs these in ~/Library/Fonts on macos and
     # through fontconfig on linux. the terminal font is set in ./kitty
