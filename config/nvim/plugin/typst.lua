@@ -37,3 +37,14 @@ vim.api.nvim_create_autocmd("BufWritePost", {
 		end
 	end,
 })
+
+-- underline and bold headings. reapplied on ColorScheme, which clears it
+local function style_headings()
+	local hl = vim.api.nvim_get_hl(0, { name = "@markup.heading", link = false })
+	hl.underline = true
+	hl.bold = true
+	vim.api.nvim_set_hl(0, "@markup.heading", hl)
+end
+
+style_headings()
+vim.api.nvim_create_autocmd("ColorScheme", { callback = style_headings })
