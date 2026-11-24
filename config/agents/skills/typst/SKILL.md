@@ -97,6 +97,13 @@ $
   for example a comma when they lead into a separate clause,
   or a period when they end a sentence.
 - Never start a sentence with a mathematical symbol.
+- Never put two formulas next to each other separated only by punctuation
+  (e.g. "As $psi to 1$, $S to beta$, so ...").
+  Rephrase so that they are separated with words.
+- Write in the active voice and use first person plural
+  ("we have", "Differentiating ... yields").
+- Avoid dangling participles, e.g.
+  "Rearranging gives" + display, not "Rearranging, $...$".
 - Keep inline math to the objects themselves
   and say logic in words,
   e.g. "$x_i$ and $u_i$ are independent", not "$x_i perp u_i$".
@@ -116,6 +123,15 @@ $
 - For a non-obvious equality, show one or two intermediate lines
   and highlight groupings with parentheses, `dot`s, etc.
 - When several items share a relation, align on it.
+- In optimization problems that don't fit on one line,
+  put "s.t." and the constraints on a second line aligned under the objective:
+
+  ```typst
+  $
+    v(a) = & max_(c, a') u(c) + beta v(a') \
+           & quad "s.t." quad c + q a' <= a.
+  $
+  ```
 
 ### Notation
 
@@ -123,6 +139,8 @@ $
   Use other groupings (e.g. `[`, `{`) only when explicitly necessary.
 - Use `$EE(...)$` for expectation (not square brackets).
 - Use `$cal(N)$` for the normal distribution.
+- Use `:=` when defining symbols.
+- Write "evaluated at" bars as `lr(X |)_(cond)` so the bar spans the full height of `X`.
 - Use `$exp(...)$` rather than `$e^(...)$`
   when the exponent is more than a symbol.
 - Inside `sqrt`, use `slash` for small fractions, e.g. `$sqrt(2 slash n)$`.
