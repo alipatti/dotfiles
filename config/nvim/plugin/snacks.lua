@@ -101,6 +101,21 @@ local keys = {
 		function() Snacks.picker.git_log() end,
 		desc = "git commits"
 	},
+	{
+		"<leader>sb",
+		function() Snacks.picker.buffers() end,
+		desc = "buffers"
+	},
+	{
+		"<leader>su",
+		function() Snacks.picker.undo() end,
+		desc = "undo history"
+	},
+	{
+		"<leader>st",
+		function() Snacks.picker.todo_comments() end,
+		desc = "todos"
+	},
 	-- FILE EXPLORER
 	{
 		"<leader>f",
