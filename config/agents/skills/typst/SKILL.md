@@ -110,6 +110,16 @@ $
 - When invoking a lemma or earlier result,
   apply it in exactly its stated form.
 - Introduce notation only at the point where it's needed.
+- Don't name things you never refer to again:
+  "every continuous function is bounded", not "every continuous function $f$ is bounded".
+- Keep "that" when it helps parsing:
+  "Assume that $x$ is positive", not "Assume $x$ is positive".
+- Follow "this" or "these" with a noun:
+  "this bound shows", not "this shows".
+- Vary sentence openers.
+  Avoid consecutive sentences that start with "So", "Then", or "Plugging".
+- Don't write "clearly" or "obviously".
+  If a step is easy, it needs no label; if not, show it.
 
 ### Long Displays
 
@@ -140,7 +150,11 @@ $
 - Use `$EE(...)$` for expectation (not square brackets).
 - Use `$cal(N)$` for the normal distribution.
 - Use `:=` when defining symbols.
-- Write "evaluated at" bars as `lr(X |)_(cond)` so the bar spans the full height of `X`.
+- Within a section, avoid symbols that are easy to confuse
+  (e.g. a remainder $r$ next to a rate $R$), and never reuse one symbol for two objects.
+- Write "evaluated at" bars with an `at` macro defined at the top of the document:
+  `#let at(body, cond, size: 80%) = $lr(#body |, size: #size)_(#cond)$`.
+  A bare `X |_(cond)` is too short next to fractions, and a full-size `lr` overshoots.
 - Use `$exp(...)$` rather than `$e^(...)$`
   when the exponent is more than a symbol.
 - Inside `sqrt`, use `slash` for small fractions, e.g. `$sqrt(2 slash n)$`.
