@@ -31,6 +31,8 @@
 #let var = $op("var")$
 #let cov = $op("cov")$
 #let st = $op("s.t.")$
+// "evaluated at" bar, shrunk so it doesn't overshoot fractions
+#let at(body, cond, size: 80%) = $lr(#body |, size: #size)_(#cond)$
 
 // probability and convergence
 #let pto = $stretch(arrow.r)^p$

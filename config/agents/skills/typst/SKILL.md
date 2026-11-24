@@ -152,9 +152,9 @@ $
 - Use `:=` when defining symbols.
 - Within a section, avoid symbols that are easy to confuse
   (e.g. a remainder $r$ next to a rate $R$), and never reuse one symbol for two objects.
-- Write "evaluated at" bars with an `at` macro defined at the top of the document:
-  `#let at(body, cond, size: 80%) = $lr(#body |, size: #size)_(#cond)$`.
-  A bare `X |_(cond)` is too short next to fractions, and a full-size `lr` overshoots.
+- Write "evaluated at" bars with the template's `at`,
+  e.g. `at((partial f) / (partial x), y = "const")`.
+  A bare `X |_(cond)` is too short next to fractions.
 - Use `$exp(...)$` rather than `$e^(...)$`
   when the exponent is more than a symbol.
 - Inside `sqrt`, use `slash` for small fractions, e.g. `$sqrt(2 slash n)$`.
