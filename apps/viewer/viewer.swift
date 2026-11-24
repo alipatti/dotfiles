@@ -82,7 +82,7 @@ final class Page: NSObject, WKNavigationDelegate, WKUIDelegate {
 		return nil
 	}
 
-	// window.close() from the page (e.g. :MarkdownPreviewStop)
+	// window.close() from the page
 	func webViewDidClose(_ webView: WKWebView) { delegate.close(self) }
 
 	// once loaded, close when the server goes away (e.g. :TypstPreviewStop)

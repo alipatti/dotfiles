@@ -1,12 +1,6 @@
--- the preview server is downloaded by the PackChanged hook in init.lua
-vim.pack.add({ "https://github.com/iamcco/markdown-preview.nvim" })
+vim.pack.add({ "https://github.com/brianhuster/live-preview.nvim" })
 
--- see apps/viewer. the server calls this by name, so it must be vimscript
+-- see apps/viewer
 if vim.fn.executable("viewer") == 1 then
-	vim.cmd([[
-		function! MkdpViewer(url) abort
-			call jobstart(['viewer', a:url], { 'detach': v:true })
-		endfunction
-	]])
-	vim.g.mkdp_browserfunc = "MkdpViewer"
+	require("livepreview.config").set({ browser = "viewer" })
 end

@@ -16,13 +16,6 @@ vim.api.nvim_create_autocmd("PackChanged", {
 			end
 			vim.cmd("TSUpdate")
 		end
-		if ev.data.spec.name == "markdown-preview.nvim" and ev.data.kind ~= "delete" then
-			if not ev.data.active then
-				vim.cmd.packadd("markdown-preview.nvim")
-			end
-			-- downloads the prebuilt server, skipped if already up to date
-			vim.fn["mkdp#util#install_sync"](true)
-		end
 	end,
 })
 
