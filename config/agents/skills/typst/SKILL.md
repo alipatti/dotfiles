@@ -44,6 +44,7 @@ There is no need to compile after every change.
 - Prefer a short list when checking or listing several assumptions
   or conditions rather than cramming them all inline.
 - Place each sentence on its own line in the source file.
+- Write section headings in title case.
 - Start appendices with `#show: ali.appendix`.
 
 ### Punctuation
@@ -100,6 +101,7 @@ $
 - Never put two formulas next to each other separated only by punctuation
   (e.g. "As $psi to 1$, $S to beta$, so ...").
   Rephrase so that they are separated with words.
+  Commas are fine between formulas stacked on separate lines of a display.
 - Write in the active voice and use first person plural
   ("we have", "Differentiating ... yields").
 - Avoid dangling participles, e.g.
