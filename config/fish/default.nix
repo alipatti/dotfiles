@@ -1,6 +1,11 @@
 # the prompt is in ../prompt.nix
 
-{ config, lib, ... }:
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
 let
   inherit (config.lib.dotfiles) live link;
 in
@@ -61,11 +66,26 @@ in
 
       # secrets are git-crypt encrypted, so skip the file until it is unlocked
       set -l secrets ${live ../../secrets.env}
-      if string match -q 'text*' (file -b --mime-type $secrets)
+      if string match -q 'text*' (${lib.getExe pkgs.file} -b --mime-type $secrets)
           direnv dotenv fish $secrets | source
       end
     '';
   };
+
+  # small command line tools
+  home.packages = with pkgs; [
+    coreutils # gnu versions, plus timeout, tac, shuf, etc. that macos lacks
+    gnused # gnu sed, so `sed -i` matches linux
+    eza # better ls
+    fd # better find
+    ripgrep # better grep
+    jq # json parser
+    wget
+    file
+    xz
+    zstd
+    p7zip # 7z
+  ];
 
   programs.zoxide.enable = true;
   # keep fish as the shell inside nix shell / nix develop
