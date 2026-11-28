@@ -25,6 +25,9 @@
     ];
   };
 
+  # encrypts secrets.env (see ../../.gitattributes)
+  home.packages = [ pkgs.git-crypt ];
+
   # also registers gh as git's credential helper for github. auth state lives
   # in ~/.config/gh/hosts.yml, written by `gh auth login`
   programs.gh = {

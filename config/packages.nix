@@ -3,9 +3,6 @@
 { pkgs, ... }:
 {
   home.packages = with pkgs; [
-    # git
-    git-crypt # encryption
-
     # command line tools
     coreutils # gnu versions, plus timeout, tac, shuf, etc. that macos lacks
     gnused # gnu sed, so `sed -i` matches linux
