@@ -32,6 +32,8 @@
   boot.loader.efi.canTouchEfiVariables = true;
   boot.loader.systemd-boot.enable = true;
   boot.tmp.cleanOnBoot = true;
+  # build for other architectures under qemu
+  boot.binfmt.emulatedSystems = [ "aarch64-linux" ];
 
   # networking
   networking.hostName = "fridge";
