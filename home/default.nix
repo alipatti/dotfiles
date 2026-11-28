@@ -8,8 +8,9 @@
     root = "${config.home.homeDirectory}/.dotfiles";
     live =
       path:
-      assert lib.assertMsg (builtins.isPath path && builtins.pathExists path)
-        "lib.dotfiles.live: ${toString path} is not an existing path";
+      assert lib.assertMsg (
+        builtins.isPath path && builtins.pathExists path
+      ) "lib.dotfiles.live: ${toString path} is not an existing path";
       config.lib.dotfiles.root + lib.removePrefix (toString ../.) (toString path);
     link = path: config.lib.file.mkOutOfStoreSymlink (config.lib.dotfiles.live path);
   };
