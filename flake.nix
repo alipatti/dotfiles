@@ -26,8 +26,8 @@
     let
       cluster = import ./home/cluster.nix;
 
-      # shared by both hosts. per-user config is in ./home, and the platform file
-      # (./home/<platform>.nix) picks which modules in ./config a host gets
+      # shared by the nixos and darwin hosts. per-user config is in ./home,
+      # and the profile (./home/<profile>.nix) picks modules from ./config
       common = profile: {
         nixpkgs.config.allowUnfree = true;
         nixpkgs.overlays = [ self.overlays.default ];
@@ -68,6 +68,7 @@
           // {
             fridge = self.nixosConfigurations.fridge.config.system.build.toplevel;
           };
+        aarch64-linux.pi = self.nixosConfigurations.pi.config.system.build.toplevel;
       };
 
       # sudo darwin-rebuild switch --flake ~/.dotfiles
@@ -87,6 +88,15 @@
           ./hosts/fridge
           home-manager.nixosModules.home-manager
           (common ./home/linux.nix)
+        ];
+      };
+
+      # every raspberry pi
+      nixosConfigurations.pi = nixpkgs.lib.nixosSystem {
+        modules = [
+          ./hosts/pi
+          home-manager.nixosModules.home-manager
+          (common ./home/server.nix)
         ];
       };
 
