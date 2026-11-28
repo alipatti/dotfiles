@@ -13,10 +13,12 @@
 
 ## Convention
 
-- Don't begin a file with a comment describing the file's purpose
-  when it's already obvious from the name and content.
-- Scripts that programs run are copied into the store (`"${./script.py}"`),
-  not linked.
+- Don't begin a file with a comment describing its purpose when the name
+  and content already make it obvious.
+  When a file needs one,
+  keep it short and leave out details the reader can infer from the file.
+- Copy scripts that programs run into the store (`"${./script.py}"`)
+  instead of linking them.
 
 ## Deploying
 
