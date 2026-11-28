@@ -26,23 +26,6 @@
     let
       cluster = import ./home/cluster.nix;
 
-      # shared by the nixos and darwin hosts. per-user config is in ./home,
-      # and the profile (./home/<profile>.nix) picks modules from ./config
-      common = profile: {
-        nixpkgs.config.allowUnfree = true;
-        nixpkgs.overlays = [ self.overlays.default ];
-
-        home-manager.useGlobalPkgs = true;
-        home-manager.useUserPackages = true;
-        # move files home-manager wants to own out of the way instead of failing
-        home-manager.backupFileExtension = "bak";
-        home-manager.overwriteBackup = true;
-        home-manager.users.ali.imports = [
-          ./home
-          profile
-        ];
-      };
-
       forEachSystem =
         f:
         nixpkgs.lib.genAttrs [ "aarch64-darwin" "x86_64-linux" ] (
@@ -73,31 +56,24 @@
 
       # sudo darwin-rebuild switch --flake ~/.dotfiles
       darwinConfigurations.macbook = nix-darwin.lib.darwinSystem {
-        modules = [
-          ./hosts/macbook
-          home-manager.darwinModules.home-manager
-          (common ./home/darwin.nix)
-        ];
+        specialArgs = { inherit self; };
+        modules = [ ./hosts/macbook ];
       };
 
       # sudo nixos-rebuild switch --flake ~/.dotfiles
       nixosConfigurations.fridge = nixpkgs.lib.nixosSystem {
-        # lets modules reference files by path from the repo root
-        specialArgs.root = ./.;
-        modules = [
-          ./hosts/fridge
-          home-manager.nixosModules.home-manager
-          (common ./home/linux.nix)
-        ];
+        specialArgs = {
+          inherit self;
+          # lets modules reference files by path from the repo root
+          root = ./.;
+        };
+        modules = [ ./hosts/fridge ];
       };
 
       # every raspberry pi
       nixosConfigurations.pi = nixpkgs.lib.nixosSystem {
-        modules = [
-          ./hosts/pi
-          home-manager.nixosModules.home-manager
-          (common ./home/server.nix)
-        ];
+        specialArgs = { inherit self; };
+        modules = [ ./hosts/pi ];
       };
 
       # standalone home-manager for clusters without root, one per entry in

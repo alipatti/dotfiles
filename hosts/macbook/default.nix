@@ -1,15 +1,19 @@
 # everything here runs as root at `darwin-rebuild switch`
 
-{ pkgs, lib, ... }:
+{ self, lib, ... }:
 
 {
   imports = [
+    ../shared.nix
+    self.inputs.home-manager.darwinModules.home-manager
     ./homebrew.nix
     ./defaults.nix
   ];
 
   nixpkgs.hostPlatform = "aarch64-darwin";
   system.stateVersion = 7;
+
+  home-manager.users.ali.imports = [ ../../home/darwin.nix ];
 
   # the nix fish doesn't run macos's path_helper, so add brew's bin ourselves.
   # after nix's own paths so nix packages win
@@ -33,19 +37,11 @@
   # user that options like defaults and homebrew apply to
   system.primaryUser = "ali";
 
-  # nix-darwin has to "own" the user to be allowed to set its shell
+  # nix-darwin has to "own" the user to be allowed to set its shell (in
+  # ../shared.nix)
   users.knownUsers = [ "ali" ];
   users.users.ali = {
     uid = 501;
     home = "/Users/ali";
-    shell = pkgs.fish;
-  };
-
-  # installs fish, adds it to /etc/shells, and sets up nix paths in /etc/fish
-  programs.fish = {
-    enable = true;
-    # translate the bash init snippets to fish at build time instead of
-    # spawning bash three times on every shell start
-    useBabelfish = true;
   };
 }
