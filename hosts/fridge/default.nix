@@ -38,11 +38,36 @@
   # networking
   networking.hostName = "fridge";
   networking.networkmanager.enable = true;
+  # resolve .local (mdns) names
+  services.avahi = {
+    enable = true;
+    nssmdns4 = true;
+  };
+
+  # share the internet connection over ethernet: dhcp, dns and nat for
+  # whatever is plugged in (10.42.0.0/24). don't plug this port into a
+  # network that has its own dhcp server
+  networking.networkmanager.ensureProfiles.profiles.shared = {
+    connection = {
+      id = "shared";
+      type = "ethernet";
+      interface-name = "enp42s0";
+      autoconnect-priority = 10;
+    };
+    ipv4.method = "shared";
+    ipv6.method = "link-local";
+  };
 
   # firewall
   networking.firewall = {
     enable = true;
     trustedInterfaces = [ "tailscale0" ];
+    # dhcp and dns for the shared connection above
+    interfaces.enp42s0.allowedUDPPorts = [
+      53
+      67
+    ];
+    interfaces.enp42s0.allowedTCPPorts = [ 53 ];
   };
 
   # tailscale
