@@ -17,15 +17,12 @@
     { pkgs, ... }:
     {
       imports = [
-        # cherry-pick necessary parts. the other profiles import all of ../config
+        ./server.nix
         ../config/agents
-        ../config/fish
-        ../config/git
         ../config/languages.nix
         ../config/latex.nix
         ../config/nvim
         ../config/packages.nix
-        ../config/prompt.nix
         ../config/python
         ../config/rumdl.nix
         ../config/ssh.nix
