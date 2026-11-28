@@ -30,17 +30,15 @@
         ../config/viewer.nix
       ];
 
-      # `trash`. macos has its own, and fridge gets it from linux.nix
+      # macos has its own. fridge gets it from linux.nix
       home.packages = [ pkgs.trashy ];
 
-      # xdg paths, locale and terminfo for nix programs on a non-nixos distro
+      # xdg paths, locale and terminfo for non-nixos distro
       targets.genericLinux.enable = true;
-      # driver setup needs sudo. gpu work uses module/pip cuda, not nix
+      # gpu uses module/pip cuda, not nix
       targets.genericLinux.gpu.enable = false;
 
-      # no garbage collection on switch: the flake inputs aren't gc roots, so it
-      # would delete nixpkgs and every ./setup would re-unpack it onto nfs. run
-      # `nix-collect-garbage -d` by hand when the home quota gets tight
+      # run `nix-collect-garbage -d` by hand
       nix.package = pkgs.nix;
       nix.settings.experimental-features = [
         "nix-command"
