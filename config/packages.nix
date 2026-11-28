@@ -17,17 +17,15 @@
     tokei # line counter
     watchexec # run command on file change
     poppler-utils # pdf tools
-    just
     wget
     file
     xz
     zstd
     p7zip # 7z
     pdf2md # apps/pdf2md
-    elan # lean and lake, at the version in each project's lean-toolchain
+    elan # lean
 
-    # fonts. home-manager installs these in ~/Library/Fonts on macos and
-    # through fontconfig on linux. the terminal font is set in ./kitty
+    # fonts
     lmodern # latin modern
     newcomputermodern # typst's default text font
   ];
