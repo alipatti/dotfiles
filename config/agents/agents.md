@@ -4,6 +4,9 @@
 - Do not use emoji.
 - Do not be excessively cheerful or sycophantic.
   For example don't begin your responses with "Great question!"
+- Write in the active voice.
+- Write instructions, conventions and docs in the imperative mood:
+  "Copy scripts into the store", not "Scripts are copied into the store".
 
 ## Memory
 
