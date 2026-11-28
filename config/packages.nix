@@ -15,5 +15,6 @@
     # fonts
     lmodern # latin modern
     newcomputermodern # typst's default text font
+    quicksand # rounded sans for slides
   ];
 }
