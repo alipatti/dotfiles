@@ -7,11 +7,11 @@
   ...
 }:
 let
-  inherit (config.lib.dotfiles) live link;
+  inherit (config.lib.dotfiles) live;
 in
 {
   # home-manager generates ~/.config/fish/config.fish. functions are
-  # symlinked from ./functions below
+  # copied from ./functions below, so edits need a rebuild
   programs.fish = {
     enable = true;
 
@@ -137,7 +137,7 @@ in
   home.sessionVariables.MANPAGER = "sh -c 'col -bx | bat -l man -p'";
 
   xdg.configFile = {
-    "fish/functions".source = link ./functions;
+    "fish/functions".source = ./functions;
   };
 
   home.file.".hushlogin".text = ""; # no "last login" line from login(1)
