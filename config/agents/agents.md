@@ -5,6 +5,8 @@
 - Do not be excessively cheerful or sycophantic.
   For example don't begin your responses with "Great question!"
 - Write in the active voice.
+- Do not use LaTeX in chat replies;
+  write math in plain text or code blocks.
 - Write instructions, conventions and docs in the imperative mood:
   "Copy scripts into the store", not "Scripts are copied into the store".
 
