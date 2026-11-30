@@ -38,6 +38,8 @@
   rule-above: (),
   // evaluate non-numeric body cells as typst markup, like the header and facet values
   markup-cells: true,
+  // column widths as for `table`; default: one auto column per name
+  columns: auto,
 ) = {
   let names = rows.first().keys().filter(name => name != facet and not name.ends-with(se-suffix))
 
@@ -97,7 +99,7 @@
   }
 
   let body(rows) = table(
-    columns: names.len(),
+    columns: if columns == auto { names.len() } else { columns },
     align: (left,) + (center,) * (names.len() - 1),
     stroke: rules(after-columns: after-columns),
     table.header(..header, table.hline(y: header-rows, stroke: 0.5pt)),
