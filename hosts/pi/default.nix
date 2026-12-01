@@ -40,6 +40,11 @@
 
   environment.systemPackages = [ pkgs.git ];
 
+  # let the rgb matrix driver map gpio/pwm registers via /dev/mem
+  boot.kernelParams = [ "iomem=relaxed" ];
+  # onboard audio uses the pwm hardware the matrix driver needs
+  boot.blacklistedKernelModules = [ "snd_bcm2835" ];
+
   users.users.ali.hashedPassword = "";
   system.stateVersion = "26.11"; # don't change this line
 }
