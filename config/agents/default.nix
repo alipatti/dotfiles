@@ -59,7 +59,7 @@ in
   programs.claude-code = {
     enable = true;
     settings = {
-      model = "claude-fable-5-1";
+      model = "claude-fable-5-2";
       effortLevel = "medium";
       theme = "dark-ansi";
       tui = "fullscreen";
