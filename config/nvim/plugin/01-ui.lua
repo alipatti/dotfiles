@@ -54,7 +54,13 @@ require("which-key").setup({
 
 -- highlight todo comments
 require("todo-comments").setup({
+	-- take the note color from the theme's string group (green) so it
+	-- stands apart from the blue todo and the yellow warnings
+	colors = {
+		note = { "String" },
+	},
 	keywords = {
+		NOTE = { color = "note" },
 		SECTION = { icon = "§ ", color = "hint" },
 		SAFETY = { icon = " ", color = "warning" },
 		CLAUDE = { icon = "󰚩 ", color = "info" },
