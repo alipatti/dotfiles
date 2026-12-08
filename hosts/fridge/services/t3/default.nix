@@ -25,7 +25,7 @@ let
   };
 in
 {
-  fridge.expose.ai = port;
+  fridge.expose.t3 = port;
 
   # run the user service without a login session
   users.users.ali.linger = true;
@@ -144,7 +144,7 @@ in
               config.networking.hostName
               config.home-manager.users.ali.programs.kitty.font.name
             ]
-            (builtins.readFile ./t3code.css);
+            (builtins.readFile ./t3.css);
       };
     };
 
