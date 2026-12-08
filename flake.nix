@@ -18,12 +18,6 @@
       url = "github:getpaseo/paseo";
       inputs.nixpkgs.follows = "nixpkgs";
     };
-
-    # TODO: remove once https://github.com/NixOS/nixpkgs/pull/589125 lands
-    nixpkgs-t3code = {
-      url = "github:iamanaws/nixpkgs/42f4ded801ecccc9875e776d4c8acdd92b6b73df";
-      flake = false;
-    };
   };
 
   outputs =
