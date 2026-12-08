@@ -5,8 +5,8 @@
 - Do not be excessively cheerful or sycophantic.
   For example don't begin your responses with "Great question!"
 - Write in the active voice.
-- Do not use LaTeX in chat replies;
-  write math in plain text or code blocks.
+- If `PASEO_AGENT_ID` is set, use LaTeX for math in chat replies.
+  Otherwise, use plain text, unicode, or a code block.
 - Write instructions, conventions and docs in the imperative mood:
   "Copy scripts into the store", not "Scripts are copied into the store".
 
@@ -27,9 +27,8 @@
 ## Coding
 
 - Write comments in lowercase.
-- Load the language-appropriate skill
-  before the first edit to a file of that type
-  (python, typst, etc.) if such a skill exists.
+- Load the language-appropriate skill before the first edit to a file of
+  that type (python, typst, etc.) if such a skill exists.
 - Search documentation when encountering unfamiliar libraries or APIs.
 - Write markdown with semantic line breaks
   (one sentence or clause per line).
@@ -40,8 +39,8 @@
 
 - Use `rg` instead of `grep -r` and `fd` instead of `find`.
   Both respect `.gitignore` by default and are faster.
-- Use `rga` (ripgrep-all) to search inside PDFs and other documents
-  instead of looping over `pdftotext`.
+- Use `rga` (ripgrep-all) to search inside PDFs
+  and other documents instead of looping over `pdftotext`.
 - Use `trash` instead of `rm` to delete potentially important files.
   Use `rm` If the file is git tracked or a temp file.
 
