@@ -1,35 +1,60 @@
-# set a password once with `paseo daemon set-password`; until then anyone on
-# the tailnet can drive agents here
-{ pkgs, ... }:
+{ self, config, ... }:
 
-let
-  port = 6767;
-in
 {
-  fridge.expose.paseo = port;
+  imports = [ self.inputs.paseo.nixosModules.paseo ];
 
-  # run the user service without a login session
-  users.users.ali.linger = true;
+  fridge.expose.paseo = config.services.paseo.port;
 
-  home-manager.users.ali = {
-    home.packages = [ pkgs.paseo ];
-
-    # a user service, so agents use ~/.claude and ~/.codex
-    systemd.user.services.paseo = {
-      Unit.Description = "paseo daemon";
-      Service = {
-        ExecStart = "${pkgs.paseo}/bin/paseo-server --no-relay";
-        Environment = [
-          "PASEO_LISTEN=127.0.0.1:${toString port}"
-          "PASEO_HOSTNAMES=paseo.fridge.alipatti.com"
-          "PASEO_WEB_UI_ENABLED=true"
-          # claude, codex and git for the agents
-          "PATH=/etc/profiles/per-user/ali/bin:/run/current-system/sw/bin"
+  services.paseo = {
+    enable = true;
+    # as me, so agents use ~/.claude, ~/.codex and my PATH
+    user = "ali";
+    group = "users";
+    hostnames = [ "paseo.fridge.alipatti.com" ];
+    relay.enable = false;
+    environment.PASEO_WEB_UI_ENABLED = "true";
+    # replaces ~/.paseo/config.json on each start
+    settings =
+      let
+        paseoTools.disabledTools = [
+          # approving permission prompts
+          "respond_to_permission"
+          "list_pending_permissions"
+          # raising a subagent's mode
+          "set_agent_mode"
+          "update_agent"
+          # agents have a shell already
+          "list_terminals"
+          "create_terminal"
+          "kill_terminal"
+          "capture_terminal"
+          "send_terminal_keys"
+          # no repo here has a paseo.json
+          "list_workspace_scripts"
+          "start_workspace_script"
+          "stop_workspace_script"
         ];
-        Restart = "on-failure";
-        RestartSec = 5;
+      in
+      {
+        daemon = {
+          terminalProfiles = [ ];
+          tools.groups = {
+            schedules = false;
+            changeRequests = false;
+          };
+        };
+        agents.providers = {
+          claude = {
+            inherit paseoTools;
+            # paseo's subagents and worktrees instead
+            disallowedTools = [
+              "Agent"
+              "EnterWorktree"
+              "ExitWorktree"
+            ];
+          };
+          codex = { inherit paseoTools; };
+        };
       };
-      Install.WantedBy = [ "default.target" ];
-    };
   };
 }

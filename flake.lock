@@ -74,12 +74,33 @@
         "type": "github"
       }
     },
+    "paseo": {
+      "inputs": {
+        "nixpkgs": [
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1796762553,
+        "narHash": "sha256-cgUb1D4F1jJCr1bCyABR/dUQogPmU+MHwdtZXk5uLNg=",
+        "owner": "getpaseo",
+        "repo": "paseo",
+        "rev": "2d7f9b0f98f165326662b9db228441229d6dfbe3",
+        "type": "github"
+      },
+      "original": {
+        "owner": "getpaseo",
+        "repo": "paseo",
+        "type": "github"
+      }
+    },
     "root": {
       "inputs": {
         "home-manager": "home-manager",
         "nix-darwin": "nix-darwin",
         "nixpkgs": "nixpkgs",
-        "nixpkgs-t3code": "nixpkgs-t3code"
+        "nixpkgs-t3code": "nixpkgs-t3code",
+        "paseo": "paseo"
       }
     }
   },
