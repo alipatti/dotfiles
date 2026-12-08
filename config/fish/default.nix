@@ -108,20 +108,20 @@ in
   programs.git.ignores = [ ".direnv/" ];
   programs.fzf = {
     enable = true;
-    # most recent first, like fish's own history
-    historyWidget.options = [ "--no-sort" ];
+    # ctrl-t and alt-c: respect .gitignore and show dotfiles
+    fileWidget.command = "fd --hidden --exclude .git";
+    changeDirWidget.command = "fd --type d --hidden --exclude .git";
     defaultOptions = [
-      "--border"
       "--height 40%"
       "--layout=reverse"
       "--info=right"
-      "--padding=1"
-      "--margin=1"
+      "--padding=1,3"
       "--prompt='❯ '"
       "--marker='✔ '"
-      "--pointer=' '"
+      "--pointer='➤'"
       "--color=16"
       "--color=bg+:-1"
+      "--gutter=' '"
     ];
   };
   programs.bat = {
