@@ -57,11 +57,29 @@
         "type": "github"
       }
     },
+    "nixpkgs-t3code": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1796571407,
+        "narHash": "sha256-kuYXWmE5XHGeDBUalhZ90kyB81xaws0TYsycaVLhKI8=",
+        "owner": "iamanaws",
+        "repo": "nixpkgs",
+        "rev": "42f4ded801ecccc9875e776d4c8acdd92b6b73df",
+        "type": "github"
+      },
+      "original": {
+        "owner": "iamanaws",
+        "repo": "nixpkgs",
+        "rev": "42f4ded801ecccc9875e776d4c8acdd92b6b73df",
+        "type": "github"
+      }
+    },
     "root": {
       "inputs": {
         "home-manager": "home-manager",
         "nix-darwin": "nix-darwin",
-        "nixpkgs": "nixpkgs"
+        "nixpkgs": "nixpkgs",
+        "nixpkgs-t3code": "nixpkgs-t3code"
       }
     }
   },

@@ -1,0 +1,3 @@
+/* applied after t3's own styles. target data-slot and other data-* attributes,
+   not class names, which change between releases. if a rule hides something
+   needed, recover with `t3 theme set t3-chat` */

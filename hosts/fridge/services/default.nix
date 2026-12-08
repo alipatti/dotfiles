@@ -3,12 +3,14 @@
 let
   domain = "fridge.alipatti.com";
   ip = "100.100.1.1";
-  files = lib.filterAttrs (
-    name: type: type == "regular" && name != "default.nix" && lib.hasSuffix ".nix" name
+  # x.nix, or x/default.nix with its files beside it
+  services = lib.filterAttrs (
+    name: type:
+    type == "directory" || (type == "regular" && name != "default.nix" && lib.hasSuffix ".nix" name)
   ) (builtins.readDir ./.);
 in
 {
-  imports = map (name: ./${name}) (builtins.attrNames files);
+  imports = map (name: ./${name}) (builtins.attrNames services);
 
   options.fridge.expose = lib.mkOption {
     type = lib.types.attrsOf lib.types.port;
