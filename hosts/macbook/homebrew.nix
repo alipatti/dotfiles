@@ -19,7 +19,6 @@
       "claude"
       "chatgpt"
       "paseo"
-      "sage" # sagemath
 
       # menu bar apps
       "stats"
