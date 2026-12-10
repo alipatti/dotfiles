@@ -4,6 +4,7 @@
 {
   home.packages = with pkgs; [
     rustup # rust; also provides rust-analyzer via `rustup component add rust-analyzer`
+    arf # r console
   ];
 
   # r

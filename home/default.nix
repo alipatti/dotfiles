@@ -25,8 +25,6 @@
   xdg.enable = true;
 
   xdg.localBinInPath = true;
-  # `cargo install` binaries; rustup itself comes from nix
-  home.sessionPath = [ "$HOME/.cargo/bin" ];
   home.sessionVariables = {
     TERMINAL = "kitty";
     DOTFILES = config.lib.dotfiles.root;
