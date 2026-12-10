@@ -1,39 +1,15 @@
 { ... }:
 
 {
-  # gui apps and things that aren't in nixpkgs. nix-darwin generates a
-  # brewfile and runs `brew bundle` on activation; it does not install brew.
+  # apps that aren't in nixpkgs (the rest are in ./apps.nix). nix-darwin
+  # generates a brewfile and runs `brew bundle` on activation; it does not
+  # install brew.
   homebrew = {
     enable = true;
-    # uninstall anything not listed here, along with its data
-    onActivation.cleanup = "zap";
+    # uninstall anything not listed here, but keep its data ("zap" deletes it)
+    onActivation.cleanup = "uninstall";
 
-    casks = [
-      # gui apps
-      "skim"
-      "slack"
-      "zulip"
-      "zoom"
-      "spotify"
-      "whatsapp"
-      "claude"
-      "chatgpt"
-      "paseo"
-
-      # menu bar apps
-      "stats"
-
-      # misc
-      "the-unarchiver"
-      "displaylink" # third monitor on mbp
-      "tailscale-app"
-
-      # quicklook plugins
-      "qlmarkdown" # render markdown
-      "syntax-highlight" # syntax highlighting for code
-      "qlcolorcode"
-      "qlstephen" # preview files without an extension
-    ];
+    casks = [ "claude" ];
 
     # mac app store apps, installed with mas. needs an app store sign-in, and
     # unlike casks, apps removed from this list are not uninstalled

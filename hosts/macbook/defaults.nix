@@ -54,8 +54,8 @@
         { app = "/System/Applications/Calendar.app"; }
         { app = "/System/Applications/Reminders.app"; }
         { app = "/System/Applications/Mail.app"; }
-        { app = "/Applications/Slack.app"; }
-        { app = "/Applications/WhatsApp.app"; }
+        { app = "/Applications/Nix Apps/Slack.app"; }
+        { app = "/Applications/Nix Apps/WhatsApp.app"; }
         { app = "/System/Applications/Messages.app"; }
       ];
       persistent-others = [

@@ -6,6 +6,7 @@
   imports = [
     ../shared.nix
     self.inputs.home-manager.darwinModules.home-manager
+    ./apps.nix
     ./homebrew.nix
     ./defaults.nix
   ];
