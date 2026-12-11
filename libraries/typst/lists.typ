@@ -23,7 +23,8 @@
   show terms: it => context {
     let spacing = if it.spacing != auto { it.spacing } else if it.tight { par.leading } else { par.spacing }
     set par(spacing: spacing)
-    block(inset: (left: indent / 2), it.children.map(item => pad(left: indent / 2)[#h(-indent / 2)#emph(item.term). #item.description]).join())
+    // full width, since a display centers on the width of the text otherwise
+    block(width: 100%, inset: (left: indent / 2), it.children.map(item => pad(left: indent / 2)[#h(-indent / 2)#emph(item.term). #item.description]).join())
   }
 
   body
