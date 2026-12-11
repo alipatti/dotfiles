@@ -1,7 +1,5 @@
 #import "spacing.typ": indent, skip
 
-// the contents on the narrowed measure: one row per heading, a little air above each
-// section, and the page numbers at the right edge, led to by dots for sections only
 #let contents(entries, title: none) = context {
   title
   let rows = entries
@@ -9,7 +7,6 @@
     .map(((i, el)) => {
       let loc = el.location()
       let prefix = if el.numbering != none { numbering(el.numbering, ..counter(heading).at(loc)) }
-      // subsections start under the title of their section
       let title = pad(left: (el.level - 1) * 1.4em, grid(
         columns: (0.4em + el.level * 1em, auto),
         prefix, el.body,
@@ -29,9 +26,9 @@
 }
 
 #let style-contents(body) = {
-  // sections and subsections only
   set outline(depth: 2)
   show outline: it => {
+    // lists of figures and the like keep typst's layout
     if it.target != selector(heading) { return it }
     let entries = query(heading.where(outlined: true)).filter(el => it.depth == none or el.level <= it.depth)
     contents(entries, title: heading(outlined: false, numbering: none, if it.title == auto [Contents] else { it.title }))

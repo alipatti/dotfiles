@@ -1,7 +1,6 @@
-// tables from csv data; make-table is exported by lib.typ
-
 #import "columns.typ": resolve-styles, rule-columns
 #import "format.typ": format-value
+#import "spacing.typ": skip
 
 // rule on the left of the given column indices
 #let rules(after-columns: (1,)) = (x, y) => (
@@ -10,7 +9,7 @@
 
 // italic title just above a table, hanging slightly past its left edge
 #let panel(title, body) = box(stack(
-  spacing: 1em,
+  spacing: skip.med,
   align(left, move(dx: -1.5em, emph(title))),
   body,
 ))
@@ -112,7 +111,7 @@
   if facet == none { return body(rows) }
   let values = rows.map(row => row.at(facet)).dedup()
   stack(
-    spacing: 2em,
+    spacing: skip.big,
     ..values
       .enumerate()
       .map(((i, value)) => panel(

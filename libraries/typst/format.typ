@@ -1,5 +1,3 @@
-// formatting csv values; format-num is exported by lib.typ
-
 // fixed decimals, thousands separators, and a real minus sign, e.g. format-num(-1234.5, digits: 1) = −1,234.5;
 // with percent, the value is a share shown in percent, e.g. format-num(0.0036, digits: 2, percent: true) = 0.36%.
 // digits defaults to 0 for integers (including integer strings from csvs) and 3 otherwise

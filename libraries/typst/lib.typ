@@ -1,61 +1,46 @@
-// theorems (re-exported: theorem, definition, corollary, proof, ...)
-#import "theorems.typ": *
+// kinds of document
+#import "kinds.typ": notes, paper
 
-// figures and diagrams (re-exported)
+// theorems
+#import "theorems.typ": (
+  assumption,
+  axiom,
+  conjecture,
+  corollary,
+  definition,
+  example,
+  exercise,
+  lemma,
+  note,
+  postulate,
+  problem,
+  proof,
+  property,
+  proposition,
+  remark,
+  theorem,
+)
+
+// figures and diagrams
 #import "@preview/subpar:0.2.2"
 #import "@preview/cetz:0.4.2": canvas, draw
 #import "@preview/fletcher:0.5.8" as fletcher: diagram, edge, node
+#import "figures.typ": clearpage, figure-notes
 
-// macros
+// math
 #import "macros.typ": *
+#import "math.typ": nested-delims, relation-spacing
 
-// tables from csv data
+// tables and single values from csv data
 #import "format.typ": format-num
 #import "tables.typ": make-table
-
-// single values from csv data
 #import "data.typ": find-row, format-cell
 
-// building blocks for documents
+// building blocks
 #import "spacing.typ": bigskip, indent, medskip, skip, smallskip
-#import "separator.typ": ornament, separator
-
-// styling, one show rule per file
-#import "text.typ": style-text
-#import "links.typ": style-links
-#import "lists.typ": hang, style-lists
-#import "frames.typ": frame, style-frames
-#import "code.typ": style-code
-#import "math.typ": nested-delims, relation-spacing, style-math
-#import "headings.typ": after-runin, appendix, style-headings
-#import "title.typ": abstract, style-title
-#import "contents.typ": style-contents
-#import "figures.typ": clearpage, figure-notes, style-figures
-
-// the styling shared by every kind of document. the options are what the kinds differ in.
-// to turn a feature off, drop its rule
-#let template(
-  // how theorem-like blocks and code blocks are set apart: "hairline" or "gray"
-  frames: "hairline",
-  // put the contents under the title and give the two a page of their own
-  title-page: false,
-  body,
-) = {
-  show: style-theorems
-  show: style-text
-  show: style-links
-  show: style-lists
-  show: style-code
-  show: style-math
-  show: style-headings
-  show: style-title.with(title-page: title-page)
-  show: style-contents
-  show: style-figures
-  show: style-frames.with(style: frames)
-
-  body
-}
-
-// the kinds of document: use one with `#show: ali.paper`
-#let paper = template
-#let notes = template.with(frames: "gray", title-page: true)
+#import "separator.typ": separator
+#import "frames.typ": frame
+#import "lists.typ": hang
+#import "links.typ": tcite
+#import "headings.typ": appendix
+#import "title.typ": abstract

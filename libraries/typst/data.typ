@@ -1,5 +1,3 @@
-// single values from csv data for the prose; find-row and format-cell are exported by lib.typ
-
 #import "format.typ": format-value
 
 // the one row of `rows` (read with `csv(..., row-type: dictionary)`) matching

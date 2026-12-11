@@ -1,7 +1,9 @@
 #let link-color = rgb("#1f4e9c")
 
+#let tcite(key, ..args) = cite(key, form: "prose", ..args)
+
 #let style-links(body) = {
-  // colour external links and citations, and leave references within the document black
+  // references within the document stay black
   show link: it => {
     set text(fill: link-color) if type(it.dest) == str
     it

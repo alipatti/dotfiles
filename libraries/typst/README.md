@@ -16,14 +16,23 @@ If the change is backwards-compatible, do not update any versions.
 ## Kinds of Document
 
 Start a document with one kind: `#show: ali.paper` or `#show: ali.notes`.
-Each kind is `template` with its options set,
-so define a new kind the same way and add an option to `template`
-for anything kinds should differ in.
 
-- `paper`: the defaults.
-  Hairline frames, and the title runs into the text.
+- `paper`: hairline frames, and the title runs into the text.
 - `notes`: gray frames,
   and the title and contents get the first page to themselves.
+
+## Layout
+
+- `lib.typ` lists everything a document can use and defines nothing.
+- `kinds.typ` composes the `style-*` rules into `base`
+  and defines each kind as `base` with its options set.
+- Each `style-<name>` rule lives in `<name>.typ` beside the helpers it
+  exports.
+
+To add a kind, add one line to `kinds.typ` and export it from `lib.typ`.
+To add something kinds differ in,
+add an option to `base` and pass it to the rule it concerns.
+To add a frame style, add an entry to `frame-styles` in `frames.typ`.
 
 ## Design
 
@@ -37,7 +46,7 @@ Keep to these decisions when changing the template.
 - Build all vertical space from `skip.small`
   (0.6em, also the leading), `skip.med` (1em) and `skip.big` (2em).
 - Use the one `indent` (2em) for lists, quotes, captions, notes,
-  code blocks, the abstract and the contents.
+  the abstract and the contents.
   The text of a list starts at the indent,
   whatever the width of its marker.
 - Separate paragraphs with space and do not indent them.
@@ -68,6 +77,7 @@ Keep to these decisions when changing the template.
 - Set theorem-like blocks in a frame
   (a hairline at the left, or a gray tint),
   with a small-caps label and an upright body.
+  Leave `remark`, `note` and `example` unframed with an italic label.
 - Number theorems, definitions and the like in one sequence per section
   ("Theorem 2.1", "Definition 2.2").
 - Number figures and tables each in a flat sequence of their own
