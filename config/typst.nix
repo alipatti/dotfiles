@@ -21,6 +21,10 @@ let
       rev = "7097164507b5d522d64ea6338064e1fec6ef93fb";
       path = "packages/typst/template";
     };
+    "0.2.0" = {
+      rev = "6e98019dca5507f20dc1d9eefe6832257bee2c5f";
+      path = "libraries/typst";
+    };
   };
 
   fetch =

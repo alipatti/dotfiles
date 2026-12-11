@@ -12,10 +12,13 @@
 #let at(body, cond, size: 80%) = $lr(#body |, size: #size)_(#cond)$
 
 // probability and convergence
-#let pto = $stretch(arrow.r)^p$
-#let dto = $stretch(arrow.r)^d$
-#let asto = $stretch(arrow.r)^"a.s."$
-#let qmto = $stretch(arrow.r)^2$
+// the mode sits under the arrow in the text, where a stacked arrow would push the lines
+// apart, and a show rule in math.typ stacks it over the arrow in displays
+#let convergence(mode) = [#math.attach(math.class("relation", sym.arrow.r), b: mode)<template:convergence>]
+#let pto = convergence($p$)
+#let dto = convergence($d$)
+#let asto = convergence($"a.s."$)
+#let qmto = convergence($2$)
 #let iid = $attach(~, t: "i.i.d.")$
 #let ind = $bb(1)$
 #let supp = $op("supp")$

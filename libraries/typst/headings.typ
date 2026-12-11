@@ -1,4 +1,6 @@
 #import "figures.typ": clearpage
+#import "numbering.typ": appendix-start, section-prefix
+#import "spacing.typ": skip
 
 // run-in level-3 headings: show rules can't look ahead, so a flag marks
 // the blank line right after a heading to be dropped instead of starting a new paragraph
@@ -20,21 +22,31 @@
   end != none and parts.slice(0, end).all(part => part in ([], [ ]) or repr(part.func()) == "tag")
 }
 
+// a fixed gap sets the number apart
+#let numbered(it, body) = {
+  if it.numbering != none {
+    context counter(heading).display(it.numbering)
+    h(0.75em)
+  }
+  body
+}
+
+// letterspaced small caps, then italic, then run-in italic, all in the body weight
+// to sit with the title
 #let style-headings(body) = {
   set heading(numbering: "1.1")
 
-  show heading.where(level: 1): it => {
-    set text(size: 1em, weight: "bold")
-    v(2em, weak: true)
-    it
-    v(1em, weak: true)
-  }
-  show heading.where(level: 2): it => {
-    set text(size: .9em, weight: "bold")
-    v(1.5em, weak: true)
-    it
-    v(1em, weak: true)
-  }
+  // the sizes are absolute (10 / 12 / 14 / 17pt with the body and the title),
+  // since a relative size would multiply typst's own heading scale
+  show heading: set text(hyphenate: false)
+  show heading.where(level: 1).or(heading.where(level: 2)): set par(justify: false)
+  show heading.where(level: 1): set text(size: 14pt, weight: "regular", tracking: 0.05em)
+  show heading.where(level: 1): set block(above: skip.big, below: skip.med)
+  // pending floats land before a new section starts
+  show heading.where(level: 1): it => place.flush() + block(sticky: true, smallcaps(numbered(it, it.body)))
+  show heading.where(level: 2): set text(size: 12pt, weight: "regular")
+  show heading.where(level: 2): set block(above: skip.med + skip.small, below: skip.med)
+  show heading.where(level: 2): it => block(sticky: true, numbered(it, text(style: "italic", it.body)))
   show heading.where(level: 3): it => {
     after-runin.update(true)
     text(style: "italic", weight: "regular", it.body + [. ])
@@ -47,11 +59,9 @@
     // so `below` restores the tight gap
     context block(sticky: true, above: par.spacing, below: par.leading, it)
   } else {
-    // text follows the heading, so the next blank line is a real paragraph break
+    // a heading that runs straight into its text has no blank line to drop
     it + after-runin.update(false)
   }
-  // likewise the blank lines between the items of a list right after the heading
-  show selector.or(list, enum, terms): it => it + after-runin.update(false)
   show parbreak: it => context if after-runin.get() {
     after-runin.update(false)
   } else {
@@ -62,14 +72,20 @@
 }
 
 // start the appendices on a new page: letter headings from A and reference them as
-// "Appendix A", and number figures and tables afresh as A1, A2, ...
+// "Appendix A". numbered items pick the letter up from the heading, and equations,
+// figures and tables are numbered afresh within each appendix as (A.1), (A.2), ...
 // applied to the rest of the document with `#show: ali.appendix`
 #let appendix(body) = {
   clearpage()
+  appendix-start
   counter(heading).update(0)
-  counter(figure.where(kind: image)).update(0)
-  counter(figure.where(kind: table)).update(0)
   set heading(numbering: "A.1", supplement: [Appendix])
-  set figure(numbering: n => "A" + str(n))
+  show heading.where(level: 1): it => {
+    counter(math.equation).update(0)
+    counter(figure.where(kind: image)).update(0)
+    counter(figure.where(kind: table)).update(0)
+    it
+  }
+  set math.equation(numbering: n => "(" + section-prefix(here()) + str(n) + ")")
   body
 }

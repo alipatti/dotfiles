@@ -27,13 +27,12 @@
   // spanning the adjacent columns of that group
   group-delimiter: none,
   // maps keys to `format-num` arguments; numbers default to 3 digits, or 0 for
-  // integers, and standard errors get one more digit than their column. keys match
+  // integers, and standard errors take the digits of their column. keys match
   // columns by segments (see columns.typ), so "RMSE" styles every "group::RMSE".
   // styles of longer keys override shorter ones
   column-styles: (:),
-  // keys, matched as in column-styles, with a rule after the columns they match;
-  // default: the first column
-  rule-after: auto,
+  // keys, matched as in column-styles, with a rule after the columns they match
+  rule-after: (),
   // row labels with a rule above every row carrying them, in every panel
   rule-above: (),
   // evaluate non-numeric body cells as typst markup, like the header and facet values
@@ -51,7 +50,6 @@
   }
   let groups = names.map(name => split(name).first())
 
-  let rule-after = if rule-after == auto { (names.first(),) } else { rule-after }
   let after-columns = rule-columns(names, rule-after, group-delimiter)
   let styles = resolve-styles(names, column-styles, group-delimiter)
 
@@ -68,8 +66,7 @@
     let value = format(row.at(name), style)
     let se = row.at(name + se-suffix, default: none)
     if se == none { return value }
-    let se-style = style + (digits: style.at("digits", default: 3) + 1)
-    [#value \ #text(0.8em)[(#format(se, se-style))]]
+    [#value \ #text(0.8em)[(#format(se, style))]]
   }
 
   // runs of adjacent columns sharing a group, as (group, first column, column count)
