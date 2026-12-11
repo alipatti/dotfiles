@@ -9,6 +9,9 @@
 
 ## Style
 
+- Write in inverted pyramid style: Lead with what the reader most needs,
+  then add detail in decreasing order of importance.
+  A reader who stops early should have the most useful part.
 - Write in the active voice.
 - Write instructions, conventions, and docs in the imperative mood:
   "Copy scripts into the store", not "Scripts are copied into the store".
