@@ -9,7 +9,7 @@
   set list(
     indent: 0em,
     body-indent: marker-gap,
-    marker: (context hang(box(circle(radius: 0.1em, fill: text.fill), baseline: -0.2em)), hang[--]),
+    marker: (context hang(box(circle(radius: 0.14em, fill: text.fill), baseline: -0.16em)), hang[--]),
   )
   set enum(
     indent: 0em,
