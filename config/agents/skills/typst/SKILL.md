@@ -48,6 +48,8 @@ There is no need to recompile after small routine changes.
 - Don't overly formalize.
 - Prefer a short list when checking or listing several assumptions
   or conditions rather than cramming them all inline.
+- Write loose lists: Separate top-level items with a blank line,
+  but keep nested lists and displays tight to their parent item.
 - Place each sentence on its own line in the source file.
 - Start appendices with `#show: ali.appendix`.
 - Cite with `@key` in parentheses and `#ali.tcite(<key>)` in prose.
