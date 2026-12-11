@@ -11,8 +11,13 @@ imported as a namespace:
 ```typst
 #import "@ali/template:<version>" as ali
 #import ali: cov, var // only the math macros the document uses
-#show: ali.template
+#show: ali.paper // or ali.notes for lecture or reading notes
+#set document(title: [...], author: "...", date: datetime.today())
+#title()
 ```
+
+In a paper, `#ali.abstract[...]` and `#outline()` may follow.
+In notes, `#title()` prints the contents too.
 
 It lives in `$DOTFILES/libraries/typst/`.
 New documents use the newest version, the `version` in its `typst.toml`.
@@ -46,6 +51,9 @@ There is no need to compile after every change.
 - Place each sentence on its own line in the source file.
 - Write section headings in title case.
 - Start appendices with `#show: ali.appendix`.
+- Cite with `@key` in parentheses and `#ali.tcite(<key>)` in prose.
+- `@eq:x` prints only "(1)" and `@thm:x` prints "Theorem 2.1 (Title)".
+  Pass the noun to change that, e.g. `@eq:x[Equation]` or `@thm:x[Theorem]`.
 
 ### Punctuation
 
@@ -54,6 +62,7 @@ There is no need to compile after every change.
   write "The acceptance rate
   and speed of each sampler over the retained draws" rather than "The
   acceptance rate and speed of each sampler, over the retained draws".
+- Use the oxford comma.
 - Do not use semicolons.
 
 ## Writing Math
@@ -132,9 +141,12 @@ $
   lines (so the rendered text looks like the outline of Oklahoma.) Never
   simplify both sides of the equation simultaneously.
   See below for an example.
+
 - For a non-obvious equality, show one or two intermediate lines
   and highlight groupings with parentheses, `dot`s, etc.
+
 - When several items share a relation, align on it.
+
 - In optimization problems that don't fit on one line,
   put "s.t." and the constraints on a second line aligned under the objective:
 
@@ -163,6 +175,8 @@ $
 - Use the provided template's macros
   (`to`, `toto`, `inner`, `iid`, ...) instead of raw symbols,
   imported by name.
+- Write convergence with `pto`, `dto`, `asto` and `qmto`,
+  never a hand-stacked arrow.
 - Be careful with subscripts:
   $f_k(x)$ is rendered with all of $k(x)$ as a subscript.
   Use $f_k (x)$ instead.
@@ -195,6 +209,12 @@ The estimator $hat(alpha)$ is consistent by the continuous mapping theorem.
 - Put tables inside floats:
   wrap them in `#figure(...)` with a caption rather than placing them bare
   in the text.
+  Figures float to the top of the page by default (prefer this).
+  Pass `placement: none` to keep a small table inline.
+- Make captions short, in title case, and with no period.
+  Captions will be typeset above the float as the title.
+  Put details in the figure notes (see example).
+  Be concise.
 - Build tables of computed results with the template's `ali.make-table`,
   fed by a csv that the analysis code writes.
   The code writes raw numbers at full precision
@@ -205,7 +225,7 @@ The estimator $hat(alpha)$ is consistent by the continuous mapping theorem.
   The header becomes the table header,
   and header names, facet values and text cells are Typst markup (e.g. `$tau$`).
 - Put a column's standard error in a column named `<column>_se`.
-  `make-table` sets it in parentheses below the estimate.
+  `make-table` sets it in parentheses below the estimate with the same digits.
 - To split one table into lettered panels ("Panel A: ..."),
   include a column to `facet`.
 - To group columns under a spanning header,
@@ -216,22 +236,22 @@ The estimator $hat(alpha)$ is consistent by the continuous mapping theorem.
   A key matches a contiguous run of a column's `::` segments,
   so `"RMSE"` styles every `group::RMSE` and `"group"` every column in the group.
   Longer keys override shorter ones.
-- Mark column groups with `rule-after` (keys matched as in `column-styles`)
-  and row groups with `rule-above` (row labels, i.e. first-column values).
-  There is no need for other rules.
-- Wrap the result in `#figure` with a caption that defines every symbol.
-- The figure's kind is inferred, so no need to pass `kind: table`.
+- Separate groups only when the table requires using `rule-after` (for columns with keys matched as in `column-styles`)
+  or `rule-above` (with row labels, i.e. first-column values).
+- Do not pass `kind`. This is inferred.
 
 ### Minimal Table Example
 
 ```typst
 #figure(
-  ali.make-table(
-    csv("numbers/estimates.csv", row-type: dictionary),
-    facet: "Parameter",
-    column-styles: ("$tau$": (digits: 1), "ESS / Sec.": (digits: 0)),
-    rule-after: ("Sampler", "75th Pct."),
-  ),
+  {
+    ali.make-table(
+      csv("numbers/estimates.csv", row-type: dictionary),
+      facet: "Parameter",
+      column-styles: ("$tau$": (digits: 1), "ESS / Sec.": (digits: 0)),
+    )
+    ali.figure-notes[...]
+  },
   caption: [...],
 ) <tab:estimates>
 ```
