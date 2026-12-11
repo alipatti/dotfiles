@@ -16,15 +16,19 @@
   frames: "hairline",
   // put the contents under the title and give the two a page of their own
   title-page: false,
+  // anything `page` takes as its margin
+  margin: 1in,
+  // a key of `heading-styles`
+  headings: "small-caps",
   body,
 ) = {
   show: style-theorems
-  show: style-text
+  show: style-text.with(margin: margin)
   show: style-links
   show: style-lists
   show: style-code
   show: style-math
-  show: style-headings
+  show: style-headings.with(style: headings)
   show: style-title.with(title-page: title-page)
   show: style-contents
   show: style-figures

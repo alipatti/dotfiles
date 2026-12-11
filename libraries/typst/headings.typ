@@ -30,18 +30,31 @@
   body
 }
 
-#let style-headings(body) = {
+// how sections and subsections are set. level-3 run-ins are italic in every style
+#let heading-styles = (
+  small-caps: (
+    weight: "regular",
+    section: body => text(tracking: 0.05em, smallcaps(body)),
+    subsection: body => text(style: "italic", body),
+  ),
+  bold: (weight: "bold", section: body => body, subsection: body => body),
+)
+
+#let style-headings(style: "small-caps", body) = {
+  assert(style in heading-styles, message: "headings: expected one of " + repr(heading-styles.keys()))
+  let (weight, section, subsection) = heading-styles.at(style)
+
   set heading(numbering: "1.1")
 
   // absolute sizes, since a relative one would multiply typst's own heading scale
   show heading: set text(hyphenate: false)
   show heading.where(level: 1).or(heading.where(level: 2)): set par(justify: false)
-  show heading.where(level: 1): set text(size: 14pt, weight: "regular", tracking: 0.05em)
+  show heading.where(level: 1): set text(size: 14pt, weight: weight)
   show heading.where(level: 1): set block(above: skip.big, below: skip.med)
-  show heading.where(level: 1): it => place.flush() + block(sticky: true, smallcaps(numbered(it, it.body)))
-  show heading.where(level: 2): set text(size: 12pt, weight: "regular")
+  show heading.where(level: 1): it => place.flush() + block(sticky: true, section(numbered(it, it.body)))
+  show heading.where(level: 2): set text(size: 12pt, weight: weight)
   show heading.where(level: 2): set block(above: skip.med + skip.small, below: skip.med)
-  show heading.where(level: 2): it => block(sticky: true, numbered(it, text(style: "italic", it.body)))
+  show heading.where(level: 2): it => block(sticky: true, numbered(it, subsection(it.body)))
   show heading.where(level: 3): it => {
     after-runin.update(true)
     text(style: "italic", weight: "regular", it.body + [. ])

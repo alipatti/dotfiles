@@ -21,6 +21,15 @@ Start a document with one kind: `#show: ali.paper` or `#show: ali.notes`.
 - `notes`: gray frames,
   and the title and contents get the first page to themselves.
 
+Pass options with `.with`,
+e.g. `#show: ali.paper.with(margin: 1.5in, headings: "bold")`.
+
+- `margin`: anything `page` takes as its margin.
+  Defaults to `1in`.
+- `headings`: `"small-caps"`
+  (the default)
+  or `"bold"`, which sets sections and subsections in upright bold.
+
 ## Layout
 
 - `lib.typ` lists everything a document can use and defines nothing.
@@ -33,6 +42,7 @@ To add a kind, add one line to `kinds.typ` and export it from `lib.typ`.
 To add something kinds differ in,
 add an option to `base` and pass it to the rule it concerns.
 To add a frame style, add an entry to `frame-styles` in `frames.typ`.
+To add a heading style, add an entry to `heading-styles` in `headings.typ`.
 
 ## Design
 
@@ -40,8 +50,7 @@ Keep to these decisions when changing the template.
 
 ### Page and Text
 
-- Set 10pt New Computer Modern on a 5.5in measure
-  (US letter, 1.5in side margins).
+- Set 10pt New Computer Modern on US letter with 1in margins by default.
   Keep the size and leading: The documents are mostly read on screen.
 - Build all vertical space from `skip.small`
   (0.6em, also the leading), `skip.med` (1em), and `skip.big` (2em).
@@ -59,6 +68,8 @@ Keep to these decisions when changing the template.
 - Set sections in letterspaced small caps, subsections in italic,
   and level-3 headings as italic run-ins.
   Do not letterspace other small caps.
+  The `"bold"` heading style sets sections
+  and subsections in upright bold at the same sizes.
 - Center the title and close it with the separator,
   in every kind of document.
 
