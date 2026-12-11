@@ -42,7 +42,7 @@ Keep to these decisions when changing the template.
 
 - Set 10pt New Computer Modern on a 5.5in measure
   (US letter, 1.5in side margins).
-  Keep the size and leading: the documents are mostly read on screen.
+  Keep the size and leading: The documents are mostly read on screen.
 - Build all vertical space from `skip.small`
   (0.6em, also the leading), `skip.med` (1em), and `skip.big` (2em).
 - Use the one `indent` (2em) for lists, quotes, captions, notes,
@@ -94,7 +94,7 @@ Keep to these decisions when changing the template.
 - `@thm:x` gives "Theorem 2.1 (Title)", or "Theorem 2.1" when untitled.
 - `@eq:x` gives "(1)".
   Write `@eq:x[Equation]` for "Equation (1)".
-- Colour citations and external links.
+- Color citations and external links.
   Leave internal references black.
 - Title the bibliography "References".
 
@@ -102,7 +102,7 @@ Keep to these decisions when changing the template.
 
 - Mark lists with a small bullet, then a dash.
   Number them "1." and then "(a)".
-- Set code in New Computer Modern Mono without colour.
+- Set code in New Computer Modern Mono without color.
   Set code blocks in the same frame as theorems.
 
 ### Rejected

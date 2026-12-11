@@ -52,6 +52,7 @@ There is no need to recompile after small routine changes.
   or conditions rather than cramming them all inline.
 - Place each sentence on its own line in the source file.
 - Write section headings in title case.
+- Use American spellings.
 - Start appendices with `#show: ali.appendix`.
 - Cite with `@key` in parentheses and `#ali.tcite(<key>)` in prose.
 - `@eq:x` prints only "(1)" and `@thm:x` prints "Theorem 2.1 (Title)".
@@ -61,11 +62,12 @@ There is no need to recompile after small routine changes.
 
 - Use commas only where grammar or clarity requires them.
   For example, do not put a comma before a trailing prepositional phrase:
-  write "The acceptance rate
+  Write "The acceptance rate
   and speed of each sampler over the retained draws" rather than "The
   acceptance rate and speed of each sampler, over the retained draws".
 - Use the oxford comma.
 - Do not use semicolons.
+- Capitalize a complete sentence after a colon.
 
 ## Writing Math
 
@@ -207,7 +209,7 @@ The estimator $hat(alpha)$ is consistent by the continuous mapping theorem.
 ## Figures and Tables
 
 - Put tables inside floats:
-  wrap them in `#figure(...)` with a caption rather than placing them bare
+  Wrap them in `#figure(...)` with a caption rather than placing them bare
   in the text.
   Figures float to the top of the page by default (prefer this).
   Pass `placement: none` to keep a small table inline.
@@ -220,7 +222,7 @@ The estimator $hat(alpha)$ is consistent by the continuous mapping theorem.
   The code writes raw numbers at full precision
   and Typst does all the formatting
   (decimals, thousands separators, minus signs, and percents).
-- The csv _is_ the content of table: the code chooses its columns,
+- The csv _is_ the content of table: The code chooses its columns,
   their order, and their display names.
   The header becomes the table header,
   and header names, facet values, and text cells are Typst markup (e.g. `$tau$`).
