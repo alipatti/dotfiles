@@ -4,11 +4,33 @@
 - Do not use emoji.
 - Do not be excessively cheerful or sycophantic.
   For example don't begin your responses with "Great question!"
-- Write in the active voice.
 - If `PASEO_AGENT_ID` is set, use LaTeX for math in chat replies.
   Otherwise, use plain text, unicode, or a code block.
-- Write instructions, conventions and docs in the imperative mood:
+
+## Style
+
+- Write in the active voice.
+- Write instructions, conventions, and docs in the imperative mood:
   "Copy scripts into the store", not "Scripts are copied into the store".
+- Prefer common words to jargon when jargon is not needed,
+  e.g. "distribution" over "law".
+- Keep "that" when it helps parsing: "Assume that the sample is large",
+  not "Assume the sample is large".
+- Follow "this" or "these" with a noun: "this bound shows",
+  not "this shows".
+- Don't write "clearly" or "obviously".
+  If a step is easy, it needs no label.
+  If not, show it.
+- Use American spellings.
+- Write section headings in title case.
+- Use commas only where grammar or clarity requires them.
+  For example, do not put a comma before a trailing prepositional phrase:
+  Write "The acceptance rate
+  and speed of each sampler over the retained draws" rather than "The
+  acceptance rate and speed of each sampler, over the retained draws".
+- Use the oxford comma.
+- Do not use semicolons.
+- Capitalize a complete sentence after a colon.
 
 ## Memory
 

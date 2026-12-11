@@ -46,28 +46,13 @@ There is no need to recompile after small routine changes.
 - Use plain connecting prose,
   e.g. "From lecture, ...", "We know that ...", "Therefore, ...", "So ...".
 - Don't overly formalize.
-- In general, prefer common words to jargon when jargon is not needed,
-  e.g. "distribution" over "law".
 - Prefer a short list when checking or listing several assumptions
   or conditions rather than cramming them all inline.
 - Place each sentence on its own line in the source file.
-- Write section headings in title case.
-- Use American spellings.
 - Start appendices with `#show: ali.appendix`.
 - Cite with `@key` in parentheses and `#ali.tcite(<key>)` in prose.
 - `@eq:x` prints only "(1)" and `@thm:x` prints "Theorem 2.1 (Title)".
   Pass the noun to change that, e.g. `@eq:x[Equation]` or `@thm:x[Theorem]`.
-
-### Punctuation
-
-- Use commas only where grammar or clarity requires them.
-  For example, do not put a comma before a trailing prepositional phrase:
-  Write "The acceptance rate
-  and speed of each sampler over the retained draws" rather than "The
-  acceptance rate and speed of each sampler, over the retained draws".
-- Use the oxford comma.
-- Do not use semicolons.
-- Capitalize a complete sentence after a colon.
 
 ## Writing Math
 
@@ -115,7 +100,7 @@ $
   (e.g. "As $psi to 1$, $S to beta$, so ...").
   Rephrase so that they are separated with words.
   Commas are fine between formulas stacked on separate lines of a display.
-- Write in the active voice and use first person plural
+- Use first person plural
   ("we have", "Differentiating ... yields").
 - Avoid dangling participles, e.g.
   "Rearranging gives" + display, not "Rearranging, $...$".
@@ -127,15 +112,8 @@ $
 - Introduce notation only at the point where it's needed.
 - Don't name things you never refer to again:
   "every continuous function is bounded", not "every continuous function $f$ is bounded".
-- Keep "that" when it helps parsing:
-  "Assume that $x$ is positive", not "Assume $x$ is positive".
-- Follow "this" or "these" with a noun:
-  "this bound shows", not "this shows".
 - Vary sentence openers.
   Avoid consecutive sentences that start with "So", "Then", or "Plugging".
-- Don't write "clearly" or "obviously".
-  If a step is easy, it needs no label.
-  If not, show it.
 
 ### Long Displays
 
