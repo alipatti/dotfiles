@@ -4,7 +4,7 @@
 
 #let title-below = skip.big + skip.small
 
-// the title, then author, date and description from the document's metadata.
+// the title, then author, date, and description from the document's metadata.
 // called inside the title's own styling, so ems are the title's
 #let title-block(body) = align(center, {
   set par(justify: false)

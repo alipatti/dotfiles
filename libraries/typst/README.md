@@ -44,9 +44,9 @@ Keep to these decisions when changing the template.
   (US letter, 1.5in side margins).
   Keep the size and leading: the documents are mostly read on screen.
 - Build all vertical space from `skip.small`
-  (0.6em, also the leading), `skip.med` (1em) and `skip.big` (2em).
+  (0.6em, also the leading), `skip.med` (1em), and `skip.big` (2em).
 - Use the one `indent` (2em) for lists, quotes, captions, notes,
-  the abstract and the contents.
+  the abstract, and the contents.
   The text of a list starts at the indent,
   whatever the width of its marker.
 - Separate paragraphs with space and do not indent them.
@@ -77,8 +77,8 @@ Keep to these decisions when changing the template.
 - Set theorem-like blocks in a frame
   (a hairline at the left, or a gray tint),
   with a small-caps label and an upright body.
-  Leave `remark`, `note` and `example` unframed with an italic label.
-- Number theorems, definitions and the like in one sequence per section
+  Leave `remark`, `note`, and `example` unframed with an italic label.
+- Number theorems, definitions, and the like in one sequence per section
   ("Theorem 2.1", "Definition 2.2").
 - Number figures and tables each in a flat sequence of their own
   ("Figure 1", "Table 2"),
@@ -110,4 +110,5 @@ Keep to these decisions when changing the template.
 Do not reintroduce these without a new reason: old-style figures,
 notes smaller than the body, letterspacing all small caps,
 page numbers directly after contents titles,
-full-width group rules in table headers, numbering only cited equations.
+full-width group rules in table headers,
+and numbering only cited equations.

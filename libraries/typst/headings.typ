@@ -69,7 +69,7 @@
 }
 
 // `#show: ali.appendix` starts the appendices: headings are lettered, and equations,
-// figures and tables are numbered within each appendix as A.1, A.2, ...
+// figures, and tables are numbered within each appendix as A.1, A.2, ...
 #let appendix(body) = {
   clearpage()
   appendix-start

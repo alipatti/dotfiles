@@ -19,9 +19,9 @@ imported as a namespace:
 In a paper, `#ali.abstract[...]` and `#outline()` may follow.
 In notes, `#title()` prints the contents too.
 
-It lives in `$DOTFILES/libraries/typst/`.
-New documents use the newest version, the `version` in its `typst.toml`.
-Leave existing imports alone.
+The template lives in `$DOTFILES/libraries/typst/`.
+New documents should use the newest version taken from `typst.toml`.
+Leave existing imports alone unless prompted.
 The template provides theorem environments (theorion),
 cetz/fletcher/subpar, math macros
 (`inner`, `to`, `toto`, ...), table helpers, and all document styling.
@@ -32,7 +32,9 @@ Refer to everything through the namespace
 except math macros.
 Import those by name: `$ali.var(X)$` is noisy in equations.
 
-There is no need to compile after every change.
+In general, refrain from generating pdfs into git repos.
+Compile into your temp directory if you need to visually inspect something.
+There is no need to recompile after small routine changes.
 
 ## General Style
 
@@ -86,7 +88,7 @@ $
   var(Z_j^2) & = 2,
 $
 // the result is what the argument turns on, so it shouldn't be inline
-the CLT gives $(W_m - m) slash sqrt(2 m) => cal(N)(0, 1)$.
+the CLT gives $(W_m - m) slash sqrt(2 m) dto cal(N)(0, 1)$.
 ```
 
 Good:
@@ -96,7 +98,7 @@ Good:
 Since $Z_j^2$ has mean 1 and variance 2, the CLT gives
 $
   // the result gets a display
-  (W_m - m) / sqrt(2 m) => cal(N)(0, 1).
+  (W_m - m) / sqrt(2 m) dto cal(N)(0, 1).
 $
 ```
 
@@ -130,7 +132,8 @@ $
 - Vary sentence openers.
   Avoid consecutive sentences that start with "So", "Then", or "Plugging".
 - Don't write "clearly" or "obviously".
-  If a step is easy, it needs no label; if not, show it.
+  If a step is easy, it needs no label.
+  If not, show it.
 
 ### Long Displays
 
@@ -138,24 +141,21 @@ $
   that two things are equal, use "Oklahoma" style:
   Place the initial object on the left-hand side of the first line,
   and then place every subsequent step on the right-hand side on their own
-  lines (so the rendered text looks like the outline of Oklahoma.) Never
-  simplify both sides of the equation simultaneously.
+  lines (so the rendered text looks like the outline of Oklahoma).
+  Never simplify both sides of the equation simultaneously.
   See below for an example.
-
 - For a non-obvious equality, show one or two intermediate lines
   and highlight groupings with parentheses, `dot`s, etc.
-
 - When several items share a relation, align on it.
-
 - In optimization problems that don't fit on one line,
-  put "s.t." and the constraints on a second line aligned under the objective:
+  put "s.t." and the constraints on a second line aligned under the objective.
 
-  ```typst
-  $
-    v(a) = & max_(c, a') u(c) + beta v(a') \
-           & quad "s.t." quad c + q a' <= a.
-  $
-  ```
+```typst
+$
+  v(a) = & max_(c, a') u(c) + beta v(a') \
+         & quad "s.t." quad c + q a' <= a.
+$
+```
 
 ### Notation
 
@@ -175,7 +175,7 @@ $
 - Use the provided template's macros
   (`to`, `toto`, `inner`, `iid`, ...) instead of raw symbols,
   imported by name.
-- Write convergence with `pto`, `dto`, `asto` and `qmto`,
+- Write convergence with `pto`, `dto`, `asto`, and `qmto`,
   never a hand-stacked arrow.
 - Be careful with subscripts:
   $f_k(x)$ is rendered with all of $k(x)$ as a subscript.
@@ -204,7 +204,7 @@ $
 The estimator $hat(alpha)$ is consistent by the continuous mapping theorem.
 ```
 
-## Tables
+## Figures and Tables
 
 - Put tables inside floats:
   wrap them in `#figure(...)` with a caption rather than placing them bare
@@ -212,18 +212,18 @@ The estimator $hat(alpha)$ is consistent by the continuous mapping theorem.
   Figures float to the top of the page by default (prefer this).
   Pass `placement: none` to keep a small table inline.
 - Make captions short, in title case, and with no period.
-  Captions will be typeset above the float as the title.
+  Captions are typeset above the float as the title.
   Put details in the figure notes (see example).
   Be concise.
 - Build tables of computed results with the template's `ali.make-table`,
   fed by a csv that the analysis code writes.
   The code writes raw numbers at full precision
   and Typst does all the formatting
-  (decimals, thousands separators, minus signs, percents).
+  (decimals, thousands separators, minus signs, and percents).
 - The csv _is_ the content of table: the code chooses its columns,
   their order, and their display names.
   The header becomes the table header,
-  and header names, facet values and text cells are Typst markup (e.g. `$tau$`).
+  and header names, facet values, and text cells are Typst markup (e.g. `$tau$`).
 - Put a column's standard error in a column named `<column>_se`.
   `make-table` sets it in parentheses below the estimate with the same digits.
 - To split one table into lettered panels ("Panel A: ..."),
@@ -236,9 +236,11 @@ The estimator $hat(alpha)$ is consistent by the continuous mapping theorem.
   A key matches a contiguous run of a column's `::` segments,
   so `"RMSE"` styles every `group::RMSE` and `"group"` every column in the group.
   Longer keys override shorter ones.
-- Separate groups only when the table requires using `rule-after` (for columns with keys matched as in `column-styles`)
-  or `rule-above` (with row labels, i.e. first-column values).
-- Do not pass `kind`. This is inferred.
+- Add rules between groups only when the table needs them:
+  `rule-after` for columns (keys matched as in `column-styles`)
+  and `rule-above` for rows (row labels, i.e. first-column values).
+- Do not pass `kind`.
+  This is inferred, for tables and for drawn figures.
 
 ### Minimal Table Example
 

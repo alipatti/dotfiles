@@ -5,5 +5,5 @@
 #let bigskip = v(skip.big, weak: true)
 
 // where the text of lists starts, and the inset of quotes, captions, notes,
-// the abstract and the contents
+// the abstract, and the contents
 #let indent = 2em
