@@ -22,6 +22,8 @@ local lsp_servers = {
 		end,
 	},
 	tinymist      = {
+		-- tinymist logs at info level to stderr, which nvim appends to lsp.log
+		cmd = { "sh", "-c", "exec tinymist lsp 2>/dev/null" },
 		settings = {
 			-- resolve the main file of included sections from tinymist.lock
 			projectResolution = "lockDatabase",
