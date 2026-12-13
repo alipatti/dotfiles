@@ -4,7 +4,6 @@
 // theorems
 #import "theorems.typ": (
   assumption,
-  axiom,
   conjecture,
   corollary,
   definition,
@@ -12,10 +11,7 @@
   exercise,
   lemma,
   note,
-  postulate,
-  problem,
   proof,
-  property,
   proposition,
   remark,
   theorem,

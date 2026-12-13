@@ -1,14 +1,12 @@
 #import "@preview/theorion:0.6.0": make-frame, proof as theorion-proof, theorion-display-number, theorion-i18n-map
-#import "frames.typ": frame, frame-spacing
+#import "frames.typ": frame
 #import "numbering.typ": section-prefix
 
-// theorion's render interface. a remark is unframed and takes an italic label
-#let render(prefix: none, title: "", full-title: auto, remark: false, body) = {
+// theorion's render interface
+#let render(prefix: none, title: "", full-title: auto, body) = {
   let name = if title not in ("", [], auto, none) [ (#title)]
-  let label = if remark { emph[#prefix#name.] } else [#smallcaps(prefix)#name.]
   // a weak gap is the same whether or not the source breaks the line before the body
-  let content = label + h(0.5em, weak: true) + body
-  if remark { block(width: 100%, spacing: frame-spacing, content) } else { frame(content) }
+  frame([#smallcaps(prefix)#name.] + h(0.5em, weak: true) + body)
 }
 
 // all environments share one sequence per numbered top-level section: each drops
@@ -27,30 +25,26 @@
 )
 
 // theorion's (counter, unnumbered variant, environment, show rule)
-#let environment(id, ..args) = make-frame(
+#let environment(id) = make-frame(
   id,
   theorion-i18n-map.at(id),
   counter: item-counter,
   numbering: loc => n => section-prefix(loc) + str(n),
-  render: render.with(..args),
+  render: render,
 )
 #let environments = (
-  (
-    "theorem",
-    "lemma",
-    "corollary",
-    "proposition",
-    "conjecture",
-    "definition",
-    "axiom",
-    "postulate",
-    "assumption",
-    "property",
-    "exercise",
-    "problem",
-  ).map(id => (id, environment(id)))
-    + ("remark", "note", "example").map(id => (id, environment(id, remark: true)))
-).to-dict()
+  "theorem",
+  "lemma",
+  "corollary",
+  "proposition",
+  "conjecture",
+  "definition",
+  "assumption",
+  "exercise",
+  "remark",
+  "note",
+  "example",
+).map(id => (id, environment(id))).to-dict()
 
 #let (
   theorem,
@@ -59,12 +53,8 @@
   proposition,
   conjecture,
   definition,
-  axiom,
-  postulate,
   assumption,
-  property,
   exercise,
-  problem,
   remark,
   note,
   example,

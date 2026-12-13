@@ -88,7 +88,6 @@ Keep to these decisions when changing the template.
 - Set theorem-like blocks in a frame
   (a hairline at the left, or a gray tint),
   with a small-caps label and an upright body.
-  Leave `remark`, `note`, and `example` unframed with an italic label.
 - Number theorems, definitions, and the like in one sequence per section
   ("Theorem 2.1", "Definition 2.2").
 - Number figures and tables each in a flat sequence of their own
