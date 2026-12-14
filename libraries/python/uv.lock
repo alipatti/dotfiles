@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = ">=3.12"
 resolution-markers = [
     "python_full_version >= '3.14' and sys_platform == 'win32'",
@@ -35,7 +35,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "joblib", marker = "extra == 'cache'", specifier = ">=1.6.0" },
-    { name = "matplotlib", marker = "extra == 'plot'", specifier = ">=3.10" },
+    { name = "matplotlib", marker = "extra == 'plot'", specifier = ">=3.11" },
     { name = "plotnine", marker = "extra == 'plot'", specifier = ">=0.15" },
     { name = "polars", marker = "extra == 'cache'", specifier = ">=1.44.2" },
 ]

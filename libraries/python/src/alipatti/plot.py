@@ -61,8 +61,9 @@ def theme_ali(
     """
     Return a classic theme with unboxed facet strips, styled for `target`.
 
-    For `"typst"` text is set in FONT. For `"terminal"` it's in matplotlib's
-    default font, with the terminal's foreground on its background (opaque: text
+    For `"typst"` text is set in FONT, with facet titles in small caps and space
+    between them and their panels. For `"terminal"` it's in matplotlib's default
+    font (which may lack small caps), with the terminal's foreground on its background (opaque: text
     smoothed against a transparent background leaves ragged edges once kitty
     composites it), or dark on a transparent background if the terminal doesn't
     say its colours.
@@ -76,7 +77,14 @@ def theme_ali(
     )
 
     if target == "typst":
-        return theme
+        # plotnine's base theme sets the strip margins on strip_text_x and
+        # strip_text_y, which override any on strip_text
+        return theme + pn.theme(
+            strip_text=pn.element_text(fontfeatures=["smcp"]),
+            strip_text_x=pn.element_text(margin={"t": 0, "b": 8, "unit": "pt"}),
+            strip_text_y=pn.element_text(margin={"l": 8, "r": 0, "unit": "pt"}),
+            panel_spacing_y=0.04,
+        )
 
     colors = terminal_colors()
     foreground = colors.foreground if colors else None

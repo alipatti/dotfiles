@@ -9,7 +9,7 @@ dependencies = []
 
 [project.optional-dependencies]
 plot = [
-    "matplotlib>=3.10",
+    "matplotlib>=3.11",
     "plotnine>=0.15",
 ]
 cache = [
