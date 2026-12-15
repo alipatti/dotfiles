@@ -28,6 +28,9 @@ type Figure = pn.ggplot | Compose
 type Target = Literal["typst", "terminal"]
 
 FONT = "NewComputerModern10"  # the 10pt cut of typst's default text font
+# FONT's small-caps glyphs on lowercase codepoints. matplotlib measures text without
+# fontfeatures, so FONT with smcp is laid out at lowercase widths and drawn off center
+SMALL_CAPS_FONT = "Latin Modern Roman Caps"
 
 # also in libraries/web/theme.css, copied by hand. eventually the colours should be
 # defined in one place, but not yet
@@ -80,7 +83,7 @@ def theme_ali(
         # plotnine's base theme sets the strip margins on strip_text_x and
         # strip_text_y, which override any on strip_text
         return theme + pn.theme(
-            strip_text=pn.element_text(fontfeatures=["smcp"]),
+            strip_text=pn.element_text(family=SMALL_CAPS_FONT),
             strip_text_x=pn.element_text(margin={"t": 0, "b": 8, "unit": "pt"}),
             strip_text_y=pn.element_text(margin={"l": 8, "r": 0, "unit": "pt"}),
             panel_spacing_y=0.04,
