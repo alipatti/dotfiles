@@ -182,6 +182,8 @@ in
       model = "gpt-6.3-astra";
       model_reasoning_effort = "medium";
       service_tier = "default";
+      approval_policy = "on-request";
+      approvals_reviewer = "auto_review";
       features.js_repl = false;
       # leave the tab title to fish_title; with no items codex never sets one
       tui.terminal_title = [ ];
