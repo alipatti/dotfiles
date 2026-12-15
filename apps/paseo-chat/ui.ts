@@ -1,10 +1,11 @@
 import {
   CombinedAutocompleteProvider,
   Container, Editor, KeybindingsManager, Loader, ProcessTerminal,
-  type TuiMouseEvent,
+  type SlashCommand, type TuiMouseEvent,
   setKeybindings, Text, TUI_KEYBINDINGS,
 } from "@earendil-works/pi-tui"
-import { editorKeys } from "./config.ts"
+import { editorKeys, initialModel, type Model } from "./config.ts"
+import { daemon } from "./daemon.ts"
 import { ChatScreen } from "./screen.ts"
 import { Status } from "./status.ts"
 import { color, markdown } from "./style.ts"
@@ -18,7 +19,7 @@ class Prompt extends Editor {
     super(ui, { borderColor: color.gray, selectList: selectTheme }, { paddingX: 2 })
   }
 
-  // let enter fall through to newline. tab and clicks apply the highlighted path.
+  // let enter fall through to newline. tab and clicks apply the highlighted suggestion.
   protected override confirmAutocomplete() {
     return "none" as const
   }
@@ -30,12 +31,44 @@ class Prompt extends Editor {
   }
 }
 
-class FileMentions extends CombinedAutocompleteProvider {
-  triggerCharacters = ["/"]
+const localCommands = [
+  { name: "model", description: "Choose provider, model, and reasoning effort" },
+  { name: "clear", description: "Start a fresh conversation" },
+]
+
+class ChatCompletions extends CombinedAutocompleteProvider {
+  private catalog?: Promise<SlashCommand[]>
+  private load: () => Promise<SlashCommand[]>
+
+  constructor(model: Model, agentId?: string) {
+    const menu: SlashCommand[] = [...localCommands]
+    super(menu, process.cwd(), "fd")
+    this.load = async () => {
+      const result = await daemon.listCommands(agentId ? { agentId } : {
+        agentId: "draft", draftConfig: { ...model, cwd: process.cwd() },
+      })
+      if (result.error) throw new Error(result.error)
+      const commands = result.commands.filter(c =>
+        (c.kind === "skill" || c.name === "compact") && !localCommands.some(item => item.name === c.name)
+      )
+      menu.push(...commands)
+      return commands
+    }
+  }
+
+  providerCommands() {
+    return this.catalog ??= this.load().catch(error => {
+      this.catalog = undefined
+      throw error
+    })
+  }
 
   override async getSuggestions(...args: Parameters<CombinedAutocompleteProvider["getSuggestions"]>) {
+    const [lines, row, col] = args
+    const slash = row === 0 && /^\/[^\s/]*$/.test(lines[0].slice(0, col))
+    if (slash) await this.providerCommands().catch(() => [])
     const result = await super.getSuggestions(...args)
-    return result?.prefix.startsWith("@") ? result : null
+    return slash || result?.prefix.startsWith("@") ? result : null
   }
 }
 
@@ -62,9 +95,20 @@ const imageMarker = /\u2063(\[Image #\d+\])/g
 
 class ChatPrompt extends Prompt {
   private images = new Map<string, Image>()
+  completions = new ChatCompletions(initialModel)
+
+  setCommandSource(model: Model, agentId?: string) {
+    this.completions = new ChatCompletions(model, agentId)
+    this.setAutocompleteProvider(this.completions)
+  }
 
   constructor() {
     super()
+    this.setAutocompleteProvider(this.completions)
+    // clear stale matches before tab can replace the wrong prefix during a new search.
+    this.onChange = () => {
+      if (this.isShowingAutocomplete()) this.setAutocompleteProvider(this.completions)
+    }
     // pi-tui uses this private hook for cursor movement, wrapping, and deletion.
     // merge image markers into single segments alongside its large text pastes.
     const segment = this["segment"].bind(this)
@@ -117,12 +161,6 @@ class ChatPrompt extends Prompt {
 }
 
 export const editor = new ChatPrompt()
-const files = new FileMentions([], process.cwd(), "fd")
-editor.setAutocompleteProvider(files)
-editor.onChange = () => {
-  // clear stale matches before tab can replace the wrong prefix during a new search.
-  if (editor.isShowingAutocomplete()) editor.setAutocompleteProvider(files)
-}
 ui.wantsMouse = () => editor.isShowingAutocomplete()
 export const composer = new Container()
 composer.addChild(editor)

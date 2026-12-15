@@ -204,5 +204,15 @@ export async function watchSubagents(
       else remove(event.agentId)
     },
   })
-  await Promise.all([providers.ready, managed.ready])
+  const close = () => {
+    void providers.release()
+    void managed.release()
+  }
+  try {
+    await Promise.all([providers.ready, managed.ready])
+    return close
+  } catch (error) {
+    close()
+    throw error
+  }
 }

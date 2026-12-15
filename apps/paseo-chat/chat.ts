@@ -2,8 +2,9 @@
 import { isKeyRelease, isKeyRepeat, matchesKey, stripTerminalSequences } from "@earendil-works/pi-tui"
 import type { PaseoAgentHandle, PaseoAgentTimelineEvent } from "@getpaseo/client"
 import { clipboard } from "./clipboard.ts"
-import { keys, provider } from "./config.ts"
+import { initialModel, keys } from "./config.ts"
 import { api, daemon } from "./daemon.ts"
+import { ModelPicker } from "./model.ts"
 import { Permission } from "./permissions.ts"
 import { color } from "./style.ts"
 import { watchSubagents, type Subagent } from "./subagents.ts"
@@ -11,6 +12,10 @@ import { ToolGroup, type Tool } from "./tools.ts"
 import { activity, completed, composer, editor, message, reply, Spinner, status, transcript, ui, userMessage } from "./ui.ts"
 
 let agent: PaseoAgentHandle | undefined
+let currentProvider: string | undefined
+let model = initialModel
+let picker: ModelPicker | undefined
+let unsubscribe: (() => void) | undefined
 let spinner: Spinner | undefined
 let append: ReturnType<typeof reply> | undefined
 let interrupted = false
@@ -40,10 +45,12 @@ function showActivity() {
   const next = permissions.values().next().value
   composer.clear()
   if (!next?.form) composer.addChild(editor)
-  editor.disableSubmit = Boolean(spinner || next)
+  editor.disableSubmit = Boolean(spinner || next || picker)
   if (next) {
     spinner?.hide()
     activity.addChild(next)
+  } else if (picker) {
+    activity.addChild(picker)
   } else if (spinner) {
     spinner.start()
     activity.addChild(spinner)
@@ -119,6 +126,10 @@ function receive({ agentId, event }: PaseoAgentTimelineEvent) {
           append ??= reply()
           append(text)
         }
+      } else if (item.type === "compaction") {
+        append = undefined
+        if (item.status === "completed") message(color.dim("✻ Context compacted"))
+        else spinner?.setMessage("Compacting context…")
       } else if (item.type === "tool_call") {
         // codex also labels wait and control calls as sub_agent. count real
         // children from the provider feed and keep failed actions visible.
@@ -157,26 +168,108 @@ function receive({ agentId, event }: PaseoAgentTimelineEvent) {
   }
 }
 
+function target() {
+  return model.provider + "/" + model.model
+}
+
+function clearChat() {
+  unsubscribe?.()
+  unsubscribe = undefined
+  agent = undefined
+  currentProvider = undefined
+  latestTools = undefined
+  append = undefined
+  for (const group of new Set(childGroups.values())) group.dispose()
+  groups.clear()
+  childGroups.clear()
+  running.clear()
+  transcript.clear()
+  editor.clearDraft()
+  status.select(model, true)
+  editor.setCommandSource(model)
+  ui.requestRender()
+}
+
+async function chooseModel() {
+  picker = new ModelPicker()
+  showActivity()
+  try {
+    const choice = await picker.pick(model)
+    if (!choice) return
+    const live = agent && currentProvider === choice.provider ? agent : undefined
+    if (live) {
+      const notice = await daemon.applyAgentConfig(live.id, {
+        modelId: choice.model, thinkingOptionId: choice.thinkingOptionId ?? null,
+      }, { expectedProvider: choice.provider })
+      if (notice?.type === "error") throw new Error(notice.message)
+      if (notice) message(color.yellow(notice.message))
+    }
+    model = choice
+    editor.setCommandSource(model, live?.id)
+    status.select(model)
+    message(color.gray("Model · " + target() + (agent && !live ? " · switches on next message" : "")))
+  } finally {
+    picker = undefined
+    showActivity()
+  }
+}
+
+async function compact(text: string) {
+  if (!agent) return message(color.gray("Nothing to compact yet"))
+  if (currentProvider !== model.provider) return message(color.gray("Send a message to switch providers before compacting"))
+  editor.disableSubmit = true
+  try {
+    const commands = await editor.completions.providerCommands()
+    if (!commands.some(c => c.name === "compact")) return message(color.gray("This provider doesn't support /compact"))
+    // codex handles /compact outside a turn. wait for actual turn events to start a spinner.
+    userMessage(text)
+    append = undefined
+    await agent.send(text)
+  } finally {
+    showActivity()
+  }
+}
+
 async function send(prompt: string) {
   const { text, images, display } = editor.takeImages(prompt)
   if (!text && !images.length) return
+  if (!images.length) {
+    if (text === "/clear") return clearChat()
+    if (text === "/model") return chooseModel()
+    if (/^\/compact(?:\s|$)/.test(text)) return compact(text)
+  }
   editor.addToHistory(text)
   userMessage(display)
   startTurn()
 
+  // agy's daemon default is full access. match the subagent preset instead.
+  const modeId = model.provider === "antigravity" ? "accept-edits" : undefined
   if (!agent) {
     // seed the sidebar title now, but wait for live subscriptions before sending.
     const workspace = await api.workspaces.create({
       source: { kind: "directory", path: process.cwd() },
       firstAgentContext: { prompt: text || display },
     })
-    const created = await workspace.agents.create({ config: { provider } })
-    await Promise.all([
-      created.timeline.subscribe(receive).ready,
-      watchSubagents(created.id, running, updateTool),
-    ])
+    const created = await workspace.agents.create({
+      config: { provider: target(), thinkingOptionId: model.thinkingOptionId, modeId },
+    })
+    const timeline = created.timeline.subscribe(receive)
+    try {
+      await timeline.ready
+      const children = await watchSubagents(created.id, running, updateTool)
+      const stopStatus = status.watch(created.id)
+      unsubscribe = () => {
+        timeline()
+        children()
+        stopStatus()
+      }
+    } catch (error) {
+      timeline()
+      throw error
+    }
     agent = created
-    status.watch(agent.id)
+    currentProvider = model.provider
+    editor.setCommandSource(model, agent.id)
   }
   // paseo keeps uploaded images in the timeline for other clients.
   const attachments = []
@@ -191,7 +284,13 @@ async function send(prompt: string) {
     finish()
     return
   }
-  await agent.send(text, attachments.length ? { attachments } : undefined)
+  if (model.provider !== currentProvider) {
+    await daemon.switchAgentProvider(agent.id, { ...model, modeId, text, attachments })
+    currentProvider = model.provider
+    editor.setCommandSource(model, agent.id)
+  } else {
+    await agent.send(text, attachments.length ? { attachments } : undefined)
+  }
 }
 
 editor.onSubmit = text => void send(text).catch(fail)
@@ -208,6 +307,10 @@ ui.addInputListener(data => {
   if (pasting) return { consume: true }
   if (ui.handleClick(data)) return { consume: true }
   if (isKeyRelease(data)) return
+  if (picker && !permissions.size) {
+    picker.handleKey(data)
+    return { consume: true }
+  }
   if (matchesKey(data, keys.toggleTools)) {
     latestTools?.toggle()
     ui.requestRender()

@@ -3,7 +3,7 @@ import { promisify } from "node:util"
 import { stripTerminalSequences, Text, type TUI, visibleWidth } from "@earendil-works/pi-tui"
 import type { PaseoAgent } from "@getpaseo/client"
 import { UsageReportChangedStatusPayloadSchema, type UsageReportEntry } from "@getpaseo/protocol/messages"
-import { provider } from "./config.ts"
+import { initialModel, type Model } from "./config.ts"
 import { api, daemon } from "./daemon.ts"
 import { color, providerIcons } from "./style.ts"
 
@@ -63,7 +63,7 @@ function usage(entry: UsageReportEntry) {
 export class Status extends Text {
   private ui: TUI
   private prompt = ""
-  private model = provider.split("/")[1]
+  private selection = initialModel
   private context = ""
   private reports = new Map<string, UsageReportEntry>()
   private timer?: NodeJS.Timeout
@@ -75,7 +75,8 @@ export class Status extends Text {
 
   override render(width: number) {
     const limits = [...this.reports.values()].flatMap(usage).join(" | ")
-    const agent = [`󰚩 ${this.model}`, this.context].filter(Boolean).join(" ")
+    const { model, thinkingOptionId } = this.selection
+    const agent = [`󰚩 ${model}`, thinkingOptionId, this.context].filter(Boolean).join(" ")
     const combined = [agent, limits].filter(Boolean).join(" | ")
     const info = visibleWidth(combined) <= width - 4 ? [combined] : [agent, limits]
     this.setText([this.prompt, ...info].filter(Boolean).map(line => color.gray(line)).join("\n"))
@@ -96,13 +97,21 @@ export class Status extends Text {
     this.ui.requestRender()
   }
 
+  select(selection: Model, fresh = false) {
+    if (fresh || this.selection.provider !== selection.provider) this.context = ""
+    this.selection = selection
+    this.ui.requestRender()
+  }
+
   watch(id: string) {
     const update = (agent: PaseoAgent) => {
-      if (agent.id !== id) return
-      this.model = agent.runtimeInfo?.model ?? agent.model ?? this.model
+      if (agent.id !== id || (agent.provider && agent.provider !== this.selection.provider)) return
+      const model = agent.runtimeInfo?.model ?? agent.model
+      if (model) this.selection = { ...this.selection, model }
       this.updateContext(agent.lastUsage)
     }
-    daemon.observeAgents({ filter: { query: id } }).subscribe({
+    const observation = daemon.observeAgents({ filter: { query: id } })
+    observation.subscribe({
       snapshot({ entries }) {
         for (const { agent } of entries) update(agent)
       },
@@ -110,6 +119,7 @@ export class Status extends Text {
         if (message.type === "agent_update" && message.payload.kind === "upsert") update(message.payload.agent)
       },
     })
+    return () => void observation.release()
   }
 
   private put(entry: UsageReportEntry) {
