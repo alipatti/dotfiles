@@ -67,7 +67,7 @@ test("send multiline prompts to one agent and interrupt a follow-up", async t =>
   assert.doesNotMatch(footer(), /Other/)
   const lastUsage = { contextWindowUsedTokens: 168000, contextWindowMaxTokens: 258400 }
   agentUpdate({ type: "agent_update", payload: { kind: "upsert", agent: { id: "test", model: "Gemini", lastUsage } } })
-  assert.match(footer(), /Gemini \| context: 65% \(168k\/258k\)/)
+  assert.match(footer(), /Gemini \| 65% \(258k\)/)
   const updated = structuredClone(report)
   updated.report.windows[0].usedPct = 22
   usageUpdate({ type: "status", payload: { status: "usage_report_changed", report: updated } })

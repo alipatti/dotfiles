@@ -80,7 +80,7 @@ export class Status extends Text {
     const used = usage?.contextWindowUsedTokens
     const max = usage?.contextWindowMaxTokens
     if (used != null && max) {
-      this.context = `context: ${percent(100 * used / max)} (${tokens(used)}/${tokens(max)})`
+      this.context = `${percent(100 * used / max)} (${tokens(max)})`
     }
     this.ui.requestRender()
   }
