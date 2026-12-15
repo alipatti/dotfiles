@@ -1,23 +1,37 @@
 import {
-  Container, Editor, KeybindingsManager, Loader, Markdown, ProcessTerminal, stripTerminalSequences,
+  CombinedAutocompleteProvider,
+  Container, Editor, KeybindingsManager, Loader, ProcessTerminal,
   type TuiMouseEvent,
   setKeybindings, Text, TUI_KEYBINDINGS,
 } from "@earendil-works/pi-tui"
-import { highlight, supportsLanguage } from "cli-highlight"
 import { editorKeys } from "./config.ts"
 import { ChatScreen } from "./screen.ts"
 import { Status } from "./status.ts"
-import { color } from "./style.ts"
-import { agentLabel } from "./tools.ts"
+import { color, markdown } from "./style.ts"
+import { ToolRow } from "./tools.ts"
 import type { Subagent } from "./subagents.ts"
 
 const prompt = color.whiteBright("❯ ")
 
 class Prompt extends Editor {
+  // let enter fall through to newline. tab and clicks apply the highlighted path.
+  protected override confirmAutocomplete() {
+    return "none" as const
+  }
+
   override render(width: number) {
     const lines = super.render(width)
     lines[1] = prompt + lines[1].slice(2)
     return lines
+  }
+}
+
+class FileMentions extends CombinedAutocompleteProvider {
+  triggerCharacters = ["/"]
+
+  override async getSuggestions(...args: Parameters<CombinedAutocompleteProvider["getSuggestions"]>) {
+    const result = await super.getSuggestions(...args)
+    return result?.prefix.startsWith("@") ? result : null
   }
 }
 
@@ -39,6 +53,13 @@ export function createPrompt() {
 }
 
 export const editor = createPrompt()
+const files = new FileMentions([], process.cwd(), "fd")
+editor.setAutocompleteProvider(files)
+editor.onChange = () => {
+  // clear stale matches before tab can replace the wrong prefix during a new search.
+  if (editor.isShowingAutocomplete()) editor.setAutocompleteProvider(files)
+}
+ui.wantsMouse = () => editor.isShowingAutocomplete()
 export const composer = new Container()
 composer.addChild(editor)
 
@@ -51,32 +72,53 @@ ui.setFocus(editor)
 
 export class Spinner extends Loader {
   private expanded = false
-  private panel = new Text("", 3, 0)
+  private panel = new Container()
   private task = "Thinking…"
-  private children: Subagent[] = []
+  private rows = new Map<string, ToolRow>()
 
   constructor() {
     super(ui, color.yellow, color.dim, "Thinking…")
   }
 
   showAgents(children: Subagent[]) {
-    this.children = children
-    this.panel.setText(children.length
-      ? children.map(child => color.white(stripTerminalSequences(agentLabel(child)))).join("\n")
-      : color.dim("No running subagents"))
+    this.panel.clear()
+    const active = new Map<string, ToolRow>()
+    for (const child of children) {
+      const row = this.rows.get(child.callId) ?? new ToolRow(() => ui.requestRender())
+      row.update(child)
+      active.set(child.callId, row)
+      this.panel.addChild(row)
+    }
+    for (const [id, row] of this.rows) {
+      if (!active.has(id)) row.setVisible(false)
+    }
+    this.rows = active
+    if (!children.length) this.panel.addChild(new Text(color.dim("No running subagents"), 3, 0))
     this.setMessage(this.task)
   }
 
   override setMessage(task: string) {
     this.task = task
-    const n = this.children.length
+    const n = this.rows.size
     super.setMessage(n ? `${task} · ${n} subagent${n === 1 ? "" : "s"} running` : task)
   }
 
   handleMouse(event: TuiMouseEvent) {
-    if (event.y !== 1) return
-    this.expanded = !this.expanded
-    return { handled: true }
+    const offset = super.render(event.width).length
+    if (event.y > 0 && event.y < offset) {
+      this.expanded = !this.expanded
+      for (const row of this.rows.values()) row.setVisible(this.expanded)
+      return { handled: true }
+    }
+    if (this.expanded) {
+      return this.panel.handleMouse({ ...event, y: event.y - offset, height: event.height - offset })
+    }
+  }
+
+  hide() {
+    this.stop()
+    this.expanded = false
+    for (const row of this.rows.values()) row.setVisible(false)
   }
 
   override render(width: number) {
@@ -114,26 +156,7 @@ export function completed(start: number) {
 }
 
 export function reply() {
-  const block = new Markdown("", 2, 0, {
-    heading: color.bold.cyan,
-    link: color.underline,
-    linkUrl: color.cyan,
-    code: color.blue,
-    codeBlock: color.green,
-    codeBlockBorder: color.gray,
-    highlightCode(code, language) {
-      if (!language || !supportsLanguage(language)) return code.split("\n")
-      return highlight(code, { language, ignoreIllegals: true }).split("\n")
-    },
-    quote: color.italic,
-    quoteBorder: color.gray,
-    hr: color.gray,
-    listBullet: color.cyan,
-    bold: color.bold,
-    italic: color.italic,
-    strikethrough: color.strikethrough,
-    underline: color.underline,
-  })
+  const block = markdown("", 2)
   transcript.addChild({
     invalidate: () => block.invalidate(),
     render(width) {

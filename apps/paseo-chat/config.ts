@@ -16,6 +16,7 @@ export const keys = {
 export const editorKeys = {
   "tui.input.submit": "ctrl+enter",
   "tui.input.newLine": "enter",
+  "tui.input.tab": "tab",
   "tui.editor.cursorUp": "up",
   "tui.editor.cursorDown": "down",
 } satisfies KeybindingsConfig

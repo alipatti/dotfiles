@@ -8,6 +8,7 @@ const defaultCursor = "\x1b[0 q"
 
 export class ChatScreen extends TuiMainScreen {
   readonly activity = new Container()
+  wantsMouse?: () => boolean
   private tracking = false
   private click?: { x: number, y: number, row: number }
   private scrolling?: NodeJS.Timeout
@@ -18,7 +19,7 @@ export class ChatScreen extends TuiMainScreen {
 
   override render(width: number) {
     const lines = super.render(width)
-    const visible = !this.scrolling && (this.activity.children.length > 0 ||
+    const visible = !this.scrolling && (this.activity.children.length > 0 || this.wantsMouse?.() ||
       lines.slice(-this.terminal.rows).some(isToolHeader))
     if (visible !== this.tracking) {
       this.terminal.write(visible ? mouseOn : mouseOff)

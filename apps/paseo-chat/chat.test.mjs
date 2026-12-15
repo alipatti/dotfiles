@@ -55,6 +55,12 @@ test("send multiline prompts to one agent and interrupt a follow-up", async t =>
   const write = t.mock.method(ui.terminal, "write", () => {})
   setKittyProtocolActive(true)
   await import("./chat.ts")
+  t.after(() => {
+    if (!close.mock.callCount()) {
+      editor.setText("")
+      press("\x04")
+    }
+  })
 
   press("a")
   press("\r")
@@ -317,20 +323,66 @@ test("send multiline prompts to one agent and interrupt a follow-up", async t =>
   click("Juniper · Opus")
   await setImmediate()
   assert.match(output(), /Paseo did not include the prompt/)
+  assert.match(output(), /Output\s+Ready/)
   assert.doesNotMatch(output(), /Later follow-up/)
+  let stream
+  const stop = t.mock.fn()
+  const subscribe = t.mock.method(daemon, "subscribeAgentTimeline", (id, listener) => {
+    assert.equal(id, "pine")
+    stream = listener
+    return Object.assign(stop, { ready: Promise.resolve() })
+  })
   const agent = {
     id: "pine", title: "Pine", provider: "claude", model: "Sonnet", status: "running",
     createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
   }
   managedUpdate({ type: "agent_update", payload: { kind: "upsert", agent } })
   assert.match(panel(), / Pine · Sonnet/)
-  t.mock.method(daemon, "fetchAgentTimeline", async id => ({
-    entries: [{ item: { type: "user_message", text: `Task for ${id}` } }],
-  }))
+  const entries = [{ item: { type: "user_message", text: "Task for pine" } }]
+  t.mock.method(daemon, "fetchAgentTimeline", async () => ({ entries, window: { maxSeq: entries.length } }))
   click("Pine · Sonnet")
   await setImmediate()
   assert.match(output(), /Task for pine/)
+  function emit(item) {
+    entries.push({ item })
+    stream({ type: "agent_stream", payload: { seq: entries.length, event: { type: "timeline", item } } })
+  }
+  emit({ type: "tool_call", name: "shell", status: "running" })
+  assert.match(output(), /shell · running/)
+  function clickRunningChild() {
+    ui.renderNow()
+    const state = ui.captureRenderState()
+    const y = state.previousLines.findLastIndex(line => line.includes("Pine · Sonnet"))
+    press(`\x1b[<0;6;${y + 1}m`)
+    press(`\x1b[${state.hardwareCursorRow + 1};3R`)
+  }
+  clickRunningChild()
+  assert.equal(subscribe.mock.callCount(), 1)
+  assert.match(panel(), /shell · running/)
+  emit({ type: "assistant_message", text: "Checking `file.ts`" })
+  assert.match(panel(), /Output\s+Checking file.ts/)
+  assert.match(output(), /Output\s+Checking file.ts/)
+  assert.match(transcript.render(80).join("\n"), /\x1b\[34mfile.ts/)
+  clickRunningChild()
+  assert.equal(stop.mock.callCount(), 0)
+  assert.doesNotMatch(panel(), /Checking file.ts/)
+  press("\x0f")
+  assert.equal(stop.mock.callCount(), 1)
+  assert.doesNotMatch(output(), /Checking file.ts/)
+  press("\x0f")
+  await setImmediate()
+  emit({ type: "assistant_message", text: "\n\n---\n\nAll clear." })
+  assert.match(output(), /All clear\./)
+  emit({ type: "assistant_message", text: "\n\n" + "more\n".repeat(12) + "Newest line" })
+  assert.match(output(), /Newest line\s+› Show \d+ earlier lines/)
+  assert.doesNotMatch(output(), /Checking file.ts/)
+  click("earlier lines")
+  assert.match(output(), /Checking file.ts/)
+  entries.push({ item: { type: "assistant_message", text: " Final report." } })
   managedUpdate({ type: "agent_update", payload: { kind: "remove", agentId: "pine" } })
+  await setImmediate()
+  assert.equal(stop.mock.callCount(), 2)
+  assert.match(output(), /Final report\./)
   assert.doesNotMatch(panel(), /Pine/)
   press("\x1b")
   assert.equal(cancel.mock.callCount(), 0)

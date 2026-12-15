@@ -27,7 +27,7 @@ function showActivity() {
   if (!next?.form) composer.addChild(editor)
   editor.disableSubmit = Boolean(spinner || next)
   if (next) {
-    spinner?.stop()
+    spinner?.hide()
     activity.addChild(next)
   } else if (spinner) {
     spinner.start()
@@ -73,7 +73,7 @@ function startTurn() {
 }
 
 function finish(completedTurn = false) {
-  spinner?.stop()
+  spinner?.hide()
   spinner = undefined
   append = undefined
   groups.clear()
@@ -168,7 +168,8 @@ async function send(text: string) {
 editor.onSubmit = text => void send(text).catch(fail)
 
 function exit() {
-  spinner?.stop()
+  spinner?.hide()
+  for (const group of new Set(childGroups.values())) group.dispose()
   status.stop()
   ui.stop()
   void daemon.close()

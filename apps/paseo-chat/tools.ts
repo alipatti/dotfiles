@@ -1,7 +1,7 @@
 import { Container, stripTerminalSequences, Text, truncateToWidth, type TuiMouseEvent } from "@earendil-works/pi-tui"
 import type { PaseoAgentTimelineEvent } from "@getpaseo/client"
-import { color, providerIcons } from "./style.ts"
-import { initialPrompt, type Subagent } from "./subagents.ts"
+import { color, markdown, providerIcons } from "./style.ts"
+import { watchChild, type ChildSnapshot, type Subagent } from "./subagents.ts"
 
 type Timeline = Extract<PaseoAgentTimelineEvent["event"], { type: "timeline" }>
 export type Tool = Extract<Timeline["item"], { type: "tool_call" }>
@@ -59,17 +59,30 @@ function output(detail: Tool["detail"]) {
   }
 }
 
-function body(tool: Row, prompt?: string | null) {
-  if (tool.type === "child") {
-    const description = tool.description?.toLowerCase() === tool.name.toLowerCase() ? "" : tool.description
-    let text
-    if (prompt === undefined) text = color.dim("Loading prompt…")
-    else if (prompt) text = color.dim("Prompt") + "\n" + stripTerminalSequences(prompt)
-    else if (description) text = color.dim("Description") + "\n" + stripTerminalSequences(description)
-    else if (prompt === null) text = color.dim("Could not load prompt. Reopen to retry.")
-    else text = color.dim("Paseo did not include the prompt")
-    return new Text(text + "\n" + color.dim(stripTerminalSequences(tool.callId)), 6, 0)
+function childBody(child: Subagent, snapshot?: ChildSnapshot) {
+  const block = new Container()
+  const note = (text: string) => block.addChild(new Text(color.dim(stripTerminalSequences(text)), 6, 0))
+  const description = child.description?.toLowerCase() === child.name.toLowerCase() ? "" : child.description
+  if (snapshot?.prompt || description) {
+    note(snapshot?.prompt ? "Prompt" : "Description")
+    block.addChild(new Text(stripTerminalSequences(snapshot?.prompt || description || ""), 6, 0))
+  } else if (snapshot && !snapshot.error) {
+    note("Paseo did not include the prompt")
   }
+  note(child.callId)
+  if (snapshot?.output) {
+    note("Output")
+    block.addChild(markdown(stripTerminalSequences(snapshot.output), 6))
+  }
+  if (snapshot?.error) note(snapshot.error)
+  else if (!snapshot) note("Loading…")
+  else if (child.status === "running" && snapshot.activity) note(snapshot.activity)
+  else if (!snapshot.output) note(child.status === "running" ? "Waiting for output…" : "No output")
+  return block
+}
+
+function body(tool: Row, snapshot?: ChildSnapshot) {
+  if (tool.type === "child") return childBody(tool, snapshot)
   const parts = output(tool.detail)
   if (tool.status === "failed") {
     parts.push(typeof tool.error === "string" ? tool.error : JSON.stringify(tool.error, null, 2))
@@ -85,35 +98,44 @@ export function isToolHeader(line: string) {
   return line.trimStart().startsWith(arrow)
 }
 
-class ToolRow {
+export class ToolRow {
   tool!: Row
   name = ""
   private header = new Text("", 4, 0)
-  private content?: Text
+  private content?: Text | Container
   private expanded = false
   private full = false
-  private prompt?: string | null
-  private loading = false
+  private snapshot?: ChildSnapshot
+  private unwatch?: () => void
+  private visible = true
+  private final = false
   private requestRender: () => void
 
   constructor(requestRender: () => void) {
     this.requestRender = requestRender
   }
 
-  private async loadPrompt() {
-    if (this.tool.type !== "child" || this.loading || this.prompt) return
-    this.loading = true
-    try {
-      this.prompt = await initialPrompt(this.tool) ?? ""
-    } catch {
-      this.prompt = null
-    }
-    this.loading = false
-    this.content = undefined
-    this.requestRender()
+  private syncWatch() {
+    this.unwatch?.()
+    this.unwatch = undefined
+    if (!this.visible || !this.expanded || this.tool.type !== "child" || this.final) return
+    const child = this.tool
+    this.unwatch = watchChild(child, snapshot => {
+      this.snapshot = snapshot
+      this.final = child.status !== "running" && !snapshot.error
+      this.content = undefined
+      this.requestRender()
+    })
+  }
+
+  setVisible(visible: boolean) {
+    if (this.visible === visible) return
+    this.visible = visible
+    this.syncWatch()
   }
 
   update(tool: Row) {
+    const statusChanged = this.tool?.status !== tool.status
     this.tool = tool
     this.content = undefined
     const [name, label] = tool.type === "child" ? ["agent", agentLabel(tool)] : describe(tool)
@@ -121,7 +143,10 @@ class ToolRow {
     const style = tool.status === "failed" ? color.red : color.dim
     const elapsed = tool.type === "child" && tool.status !== "running" ? " · " + duration(tool) : ""
     this.header.setText(`${stripTerminalSequences(label)} ${style("· " + tool.status + elapsed)}`)
-    if (this.expanded && tool.status !== "running") void this.loadPrompt()
+    if (tool.type === "child" && statusChanged) {
+      this.final = false
+      this.syncWatch()
+    }
   }
 
   render(width: number) {
@@ -129,12 +154,14 @@ class ToolRow {
     const lines = ["  " + arrow + first.slice(4), ...rest]
     if (!this.expanded) return lines
 
-    this.content ??= body(this.tool, this.prompt)
+    this.content ??= body(this.tool, this.snapshot)
     const output = this.content.render(width)
     if (output.length <= previewLines) return lines.concat(output)
 
-    const action = this.full ? "Show less" : `Show ${output.length - previewLines} more lines`
-    return lines.concat(this.full ? output : output.slice(0, previewLines),
+    const child = this.tool.type === "child"
+    const action = this.full ? "Show less" : `Show ${output.length - previewLines} ${child ? "earlier" : "more"} lines`
+    const preview = child ? output.slice(-previewLines) : output.slice(0, previewLines)
+    return lines.concat(this.full ? output : preview,
       truncateToWidth("    " + arrow + color.dim(action), width))
   }
 
@@ -142,7 +169,7 @@ class ToolRow {
     if (y < this.header.render(width).length) {
       this.expanded = !this.expanded
       this.full = false
-      if (this.expanded) void this.loadPrompt()
+      this.syncWatch()
     } else if (y === height - 1 && this.content && this.content.render(width).length > previewLines) {
       this.full = !this.full
     } else {
@@ -191,6 +218,11 @@ export class ToolGroup {
 
   toggle() {
     this.expanded = !this.expanded
+    for (const row of this.calls.values()) row.setVisible(this.expanded)
+  }
+
+  dispose() {
+    for (const row of this.calls.values()) row.setVisible(false)
   }
 
   handleMouse(event: TuiMouseEvent) {
