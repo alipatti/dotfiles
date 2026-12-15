@@ -1,7 +1,7 @@
-import { matchesKey, type SelectList, stripTerminalSequences as clean, Text, type TuiMouseEvent } from "@earendil-works/pi-tui"
+import { matchesKey, type SelectList, Text } from "@earendil-works/pi-tui"
 import type { AgentPermissionRequest, AgentPermissionResponse } from "@getpaseo/protocol/agent-types"
 import { keys } from "./config.ts"
-import { color } from "./style.ts"
+import { clean, color } from "./style.ts"
 import { createPicker, createPrompt } from "./ui.ts"
 
 type Question = {
@@ -21,7 +21,6 @@ class Field {
   private list?: SelectList
   private editor?: ReturnType<typeof createPrompt>
   private editing = false
-  private listStart = 0
 
   constructor(question: Question) {
     this.question = question
@@ -93,15 +92,10 @@ class Field {
     return 0
   }
 
-  handleMouse(event: TuiMouseEvent) {
-    return this.list?.handleMouse({ ...event, y: event.y - this.listStart })
-  }
-
   render(width: number, progress: string) {
     const q = this.question
     const heading = color.yellow(progress + clean(q.header)) + "\n" + clean(q.question)
     const lines = [...new Text(heading, 2, 0).render(width)]
-    this.listStart = lines.length
     if (this.list) {
       lines.push(...this.list.render(width))
       const current = q.options[Number(this.list.getSelectedItem()?.value)]
@@ -127,6 +121,7 @@ export class QuestionForm {
       typeof q?.header === "string" && typeof q.question === "string" &&
       Array.isArray(q.options) && q.options.every((o: unknown) =>
         o && typeof o === "object" && "label" in o && typeof o.label === "string"))) return
+    if (new Set(questions.map(q => q.header)).size !== questions.length) return
     return new QuestionForm(request.input, questions)
   }
 
@@ -135,16 +130,14 @@ export class QuestionForm {
     this.fields = questions.map(q => new Field(q))
   }
 
-  get current() { return this.fields[this.index] }
-
   handleKey(data: string) {
-    const step = matchesKey(data, keys.questionBack) ? -1 : this.current.handleKey(data)
+    const step = matchesKey(data, keys.questionBack) ? -1 : this.fields[this.index].handleKey(data)
     if (this.fields[this.index + step]) this.index += step
   }
 
   render(width: number) {
     const progress = this.fields.length > 1 ? `${this.index + 1}/${this.fields.length} · ` : ""
-    return this.current.render(width, progress)
+    return this.fields[this.index].render(width, progress)
   }
 
   act(id: "submit" | "dismiss"): AgentPermissionResponse {
@@ -159,7 +152,7 @@ export class QuestionForm {
         throw new Error("Choose an option or enter an answer.")
       }
     }
-    const answers = Object.fromEntries(this.fields.map(field => [field.question.header, field.answer()]))
+    const answers = Object.fromEntries(this.fields.map(field => [field.question.header, id === "dismiss" ? "" : field.answer()]))
     return { behavior: "allow", updatedInput: { ...this.input, answers } }
   }
 }

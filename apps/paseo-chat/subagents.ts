@@ -1,4 +1,5 @@
 import type { PaseoAgent } from "@getpaseo/client"
+import { PARENT_AGENT_ID_LABEL } from "@getpaseo/protocol/agent-labels"
 import { api, daemon } from "./daemon.ts"
 
 type ProviderAgent = Awaited<ReturnType<typeof daemon.listProviderSubagents>>["subagents"][number]
@@ -6,12 +7,9 @@ type ProviderAgent = Awaited<ReturnType<typeof daemon.listProviderSubagents>>["s
 export type Subagent = {
   type: "child"
   callId: string
-  provider: ProviderAgent["provider"]
-  providerParentId?: string
+  provider: string
   name: string
   model?: string | null
-  subtitle?: string | null
-  description?: string | null
   status: ProviderAgent["status"]
   createdAt: string
   updatedAt: string
@@ -22,135 +20,23 @@ export function providerChild(child: ProviderAgent): Subagent {
     type: "child",
     callId: child.id,
     provider: child.provider,
-    providerParentId: child.parentAgentId,
     name: child.title || child.description || child.id,
-    subtitle: child.subtitle,
-    description: child.description,
+    model: child.subtitle,
     status: child.status,
     createdAt: child.createdAt,
     updatedAt: child.updatedAt,
   }
 }
 
-export type ChildSnapshot = { prompt?: string, output?: string, activity?: string, error?: string }
-type Row = Awaited<ReturnType<typeof daemon.fetchProviderSubagentTimeline>>["rows"][number]
-type Delta = Pick<Row, "seq" | "item">
-
-type Listener = (snapshot: ChildSnapshot) => void
-type Feed = {
-  listeners: Set<Listener>
-  latest?: ChildSnapshot
-  receive: (delta: Delta) => void
-  close: () => void
-}
-const feeds = new Map<string, Feed>()
-
-// the spinner and transcript can show the same running child.
-export function watchChild(child: Subagent, report: Listener) {
-  const key = `${child.providerParentId}/${child.callId}`
-  const live = child.status === "running"
-  const feed = (live && feeds.get(key)) || readTimeline(child)
-  if (live) feeds.set(key, feed)
-  feed.listeners.add(report)
-  if (feed.latest) report(feed.latest)
-  return () => {
-    feed.listeners.delete(report)
-    if (!feed.listeners.size) {
-      feed.close()
-      if (feeds.get(key) === feed) feeds.delete(key)
-    }
-  }
-}
-
-function readTimeline(child: Subagent): Feed {
-  const { callId, providerParentId, status } = child
-  const feed: Feed = { listeners: new Set(), receive, close }
-  let closed = false
-  let pending: Delta[] | undefined = []
-  let lastSeq = -1
-  let first = true
-  let previous: Extract<Row["item"], { type: "assistant_message" }> | undefined
-  const snapshot: ChildSnapshot = {}
-
-  function report() {
-    feed.latest = { ...snapshot }
-    for (const listener of feed.listeners) listener(feed.latest)
-  }
-
-  function append(item: Row["item"], projected = false) {
-    // a follow-up after the child's first response isn't its launch prompt.
-    if (first && item.type === "user_message") snapshot.prompt = item.text
-    if (item.type !== "notification") first = false
-    if (item.type === "assistant_message") {
-      const continuation = !projected && previous && previous.messageId === item.messageId
-      const text = item.text.replace(/^\n\n---\n\n/, "")
-      const separator = snapshot.output && (!continuation || text !== item.text) ? "\n\n" : ""
-      snapshot.output = (snapshot.output ?? "") + separator + text
-      snapshot.activity = undefined
-    } else if (item.type === "tool_call" && status === "running") {
-      snapshot.activity = `${item.name} · ${item.status}`
-    }
-    previous = item.type === "assistant_message" ? item : undefined
-  }
-
-  function receive(delta: Delta) {
-    if (closed || delta.seq <= lastSeq) return
-    if (pending) {
-      pending.push(delta)
-      return
-    }
-    lastSeq = delta.seq
-    append(delta.item)
-    if (["assistant_message", "tool_call", "user_message"].includes(delta.item.type)) report()
-  }
-
-  const subscription = status === "running" && !providerParentId
-    ? daemon.subscribeAgentTimeline(callId, message => {
-        if (message.type !== "agent_stream") return
-        const { event, seq } = message.payload
-        if (event.type === "timeline" && seq != null) receive({ item: event.item, seq })
-      })
-    : undefined
-
-  // subscribe first, then replay only events newer than the projected history.
-  async function load() {
-    if (subscription) await subscription.ready
-    if (closed) return
-    const options = { direction: "after", limit: 0 } as const
-    const history = providerParentId
-      ? await daemon.fetchProviderSubagentTimeline(providerParentId, callId, options)
-      : await daemon.fetchAgentTimeline(callId, { ...options, projection: "projected" })
-    if (closed) return
-    for (const row of "rows" in history ? history.rows : history.entries) append(row.item, true)
-    lastSeq = history.window?.maxSeq ?? -1
-    const buffered = pending
-    pending = undefined
-    report()
-    for (const delta of buffered ?? []) receive(delta)
-  }
-  function close() {
-    if (closed) return
-    closed = true
-    pending = undefined
-    subscription?.()
-  }
-  void load().catch(error => {
-    if (closed) return
-    close()
-    snapshot.error = String(error)
-    report()
-  })
-  return feed
-}
-
 export async function watchSubagents(
   parent: string,
   active: Map<string, Subagent>,
   report: (child: Subagent) => void,
+  warn: (message: string) => void,
 ) {
-  // subscribe before the first prompt, while the new agent has no children.
+  const pending = new Map<string, Set<string>>()
   const providers = api.observeEvents(["agent.provider_subagents.update"])
-  const managed = daemon.observeAgents({ filter: { labels: { "paseo.parent-agent-id": parent } } })
+  const managed = daemon.observeAgents({ filter: { labels: { [PARENT_AGENT_ID_LABEL]: parent } } })
 
   function change(child: Subagent) {
     if (child.status === "running") active.set(child.callId, child)
@@ -159,6 +45,7 @@ export async function watchSubagents(
   }
 
   function remove(id: string) {
+    pending.delete(id)
     const child = active.get(id)
     if (child) change({ ...child, status: "canceled", updatedAt: new Date().toISOString() })
   }
@@ -170,8 +57,6 @@ export async function watchSubagents(
       const event = message.payload
       if (event.kind === "upsert" && event.subagent.parentAgentId === parent) {
         change(providerChild(event.subagent))
-      } else if (event.kind === "timeline" && event.parentAgentId === parent) {
-        feeds.get(`${parent}/${event.subagentId}`)?.receive(event)
       } else if (event.kind === "remove" && event.parentAgentId === parent) {
         remove(event.subagentId)
       }
@@ -179,6 +64,23 @@ export async function watchSubagents(
   })
 
   function updateManaged(agent: PaseoAgent) {
+    if (agent.labels[PARENT_AGENT_ID_LABEL] !== parent) return
+    // snapshots repeat outstanding requests. respond once per child and request.
+    const previous = pending.get(agent.id)
+    if (agent.pendingPermissions.length) {
+      pending.set(agent.id, new Set(agent.pendingPermissions.map(request => request.id)))
+    } else pending.delete(agent.id)
+    for (const request of agent.pendingPermissions) {
+      if (previous?.has(request.id)) continue
+      void daemon.respondToPermissionAndWait(agent.id, request.id, {
+        behavior: "deny", message: "Subagent permissions are disabled in paseo-chat",
+      }).catch(error => {
+        if (pending.get(agent.id)?.has(request.id)) {
+          warn(`Could not deny ${request.name} for ${agent.title || agent.id}. Open Paseo to resolve it. ${error}`)
+        }
+      })
+    }
+
     const running = agent.status === "running" || agent.status === "initializing"
     if (!running && !active.has(agent.id)) return
     change({
@@ -203,8 +105,11 @@ export async function watchSubagents(
       if (event.kind === "upsert") updateManaged(event.agent)
       else remove(event.agentId)
     },
+    error: error => warn(`Lost subagent updates. Check Paseo for pending permissions. ${error}`),
   })
   const close = () => {
+    active.clear()
+    pending.clear()
     void providers.release()
     void managed.release()
   }

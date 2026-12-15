@@ -5,7 +5,7 @@ import { join } from "node:path"
 import { test } from "node:test"
 import { setKittyProtocolActive, stripTerminalSequences } from "@earendil-works/pi-tui"
 
-test("complete @ paths from the chat working directory with tab or a click", async t => {
+test("complete @ paths from the chat working directory with tab", async t => {
   const cwd = process.cwd()
   const root = await mkdtemp(join(tmpdir(), "paseo-complete-"))
   t.after(async () => {
@@ -21,9 +21,11 @@ test("complete @ paths from the chat working directory with tab or a click", asy
   await writeFile("src/example.ignore", "")
 
   const { editor, ui } = await import("./ui.ts")
+  const { initialModel } = await import("./config.ts")
+  editor.setCommandSource(initialModel)
   t.mock.method(ui.terminal, "start", () => {})
   t.mock.method(ui.terminal, "stop", () => {})
-  const write = t.mock.method(ui.terminal, "write", () => {})
+  t.mock.method(ui.terminal, "write", () => {})
   setKittyProtocolActive(true)
   ui.start()
   t.after(() => ui.stop())
@@ -39,7 +41,6 @@ test("complete @ paths from the chat working directory with tab or a click", asy
   const lines = await type("read @example")
   assert.ok(lines.some(line => line.includes("src/example.ts")))
   assert.ok(!lines.some(line => line.includes("example.ignore")))
-  assert.ok(write.mock.calls.some(call => call.arguments[0].includes("\x1b[?1000h")))
   editor.handleInput("\x0b")
   editor.handleInput("\x0a")
   editor.handleInput("\x0e")
@@ -47,12 +48,8 @@ test("complete @ paths from the chat working directory with tab or a click", asy
   assert.equal(editor.getText(), 'read @"src/example notes.md" ')
   assert.equal(submit.mock.callCount(), 0)
 
-  const next = await type("and @example.ts")
-  const row = next.findIndex(line => line.includes("src/example.ts"))
-  assert.ok(row >= 0)
-  const { hardwareCursorRow } = ui.captureRenderState()
-  ui.handleClick(`\x1b[<0;6;${row + 1}m`)
-  ui.handleClick(`\x1b[${hardwareCursorRow + 1};3R`)
+  await type("and @example.ts")
+  editor.handleInput("\t")
   assert.equal(editor.getText(), 'read @"src/example notes.md" and @src/example.ts ')
   assert.equal(editor.isShowingAutocomplete(), false)
 

@@ -1,14 +1,23 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import { setImmediate } from "node:timers/promises"
-import { CURSOR_MARKER, ProcessTerminal, setKittyProtocolActive, stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui"
-import { clipboard } from "./clipboard.ts"
+import { CURSOR_MARKER, ProcessTerminal, StdinBuffer, setKittyProtocolActive, stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui"
 import { api, daemon } from "./daemon.ts"
 import { Permission } from "./permissions.ts"
 import { ChatScreen } from "./screen.ts"
+import { formatPrompt } from "./status.ts"
 import { providerChild } from "./subagents.ts"
 import { agentLabel, ToolGroup } from "./tools.ts"
 import { activity, composer, editor, status, transcript, ui } from "./ui.ts"
+
+test("replace starship fill with a bar only when both sides have content", () => {
+  const left = "\n\x1b[1;36mmy project\x1b[0m \x1b[1;30m \x1b[0m"
+  const right = "\x1b[97mmain \x1b[32m+3\x1b[0m"
+  const line = formatPrompt(left + right + "\n❯")
+  assert.equal(stripTerminalSequences(line), "my project | main +3")
+  assert.match(line, /\x1b\[32m\+3/)
+  assert.equal(stripTerminalSequences(formatPrompt(left + "\n❯")), "my project")
+})
 
 test("pull scrollback into the gap after a panel shrinks in kitty", t => {
   const terminal = new ProcessTerminal()
@@ -32,6 +41,42 @@ test("pull scrollback into the gap after a panel shrinks in kitty", t => {
   assert.ok(!writes.mock.calls.some(call => call.arguments[0].includes("\x1b[3J")))
 })
 
+function pasteText(text) {
+  editor.handleInput("\x1b[200~" + text + "\x1b[201~")
+}
+
+test("paste twice to expand only the latest placeholder in place", t => {
+  t.after(() => editor.clearDraft())
+  editor.setText("()")
+  editor.handleInput("\x1b[D")
+  const first = "a".repeat(1001)
+  const second = "line\r\n".repeat(10) + "end"
+  pasteText(first)
+  pasteText(second)
+  const collapsed = editor.getText()
+  assert.equal(collapsed, "([paste #1 1001 chars][paste #2 +11 lines])")
+  pasteText(second)
+  const expanded = "([paste #1 1001 chars]" + "line\n".repeat(10) + "end)"
+  assert.equal(editor.getText(), expanded)
+  assert.deepEqual(editor.getCursor(), { line: 10, col: 3 })
+  editor.handleInput("\x1f") // undo
+  assert.equal(editor.getText(), collapsed)
+  assert.equal(editor.getExpandedText(), "(" + first + "line\n".repeat(10) + "end)")
+})
+
+test("repeat short pastes and start a new paste after moving the cursor", t => {
+  t.after(() => editor.clearDraft())
+  pasteText("x")
+  pasteText("x")
+  const long = "a".repeat(1001)
+  pasteText(long)
+  editor.handleInput("\x1b[D")
+  pasteText(long)
+  assert.equal(editor.getText(), "xx[paste #2 1001 chars][paste #1 1001 chars]")
+  pasteText(long)
+  assert.equal(editor.getText(), "xx" + long + "[paste #1 1001 chars]")
+})
+
 test("send multiline prompts to one agent and interrupt a follow-up", async t => {
   let press, receive, providerUpdate, managedUpdate, usageUpdate, agentUpdate
   t.mock.method(api, "observeEvents", ([event]) => ({
@@ -39,6 +84,7 @@ test("send multiline prompts to one agent and interrupt a follow-up", async t =>
       if (event === "status.usage_report_changed") usageUpdate = update
       else providerUpdate = update
     },
+    release: async () => {},
     ready: Promise.resolve(),
   }))
   t.mock.method(daemon, "observeAgents", ({ filter }) => ({
@@ -46,6 +92,7 @@ test("send multiline prompts to one agent and interrupt a follow-up", async t =>
       if (filter.query) agentUpdate = update
       else managedUpdate = update
     },
+    release: async () => {},
     ready: Promise.resolve(),
   }))
   const report = {
@@ -66,7 +113,7 @@ test("send multiline prompts to one agent and interrupt a follow-up", async t =>
     timeline: {
       subscribe(handler) {
         receive = handler
-        return { ready: Promise.resolve() }
+        return Object.assign(() => {}, { ready: Promise.resolve() })
       },
     },
     send: async (text, options) => sent.push(options ? { text, ...options } : text),
@@ -79,7 +126,8 @@ test("send multiline prompts to one agent and interrupt a follow-up", async t =>
   t.mock.method(ui.terminal, "stop", () => {})
   const write = t.mock.method(ui.terminal, "write", () => {})
   setKittyProtocolActive(true)
-  await import("./chat.ts")
+  const { startChat } = await import("./chat.ts")
+  await startChat()
   t.after(() => {
     if (!close.mock.callCount()) {
       editor.setText("")
@@ -127,7 +175,7 @@ test("send multiline prompts to one agent and interrupt a follow-up", async t =>
   assert.equal(ui.getShowHardwareCursor(), true)
   assert.ok(write.mock.calls.some(call => call.arguments[0] === "\x1b[6 q"))
 
-  for (const text of ["**he", "llo**"]) {
+  for (const text of ["**he", "\x1b[", "2Jllo**"]) {
     receive({ event: { type: "timeline", item: { type: "assistant_message", text } } })
   }
   function tool(callId, command, status, output) {
@@ -145,28 +193,32 @@ test("send multiline prompts to one agent and interrupt a follow-up", async t =>
   ui.renderNow()
   const output = () => stripTerminalSequences(transcript.render(80).join("\n"))
   assert.match(output(), /● hello/)
+  assert.doesNotMatch(transcript.render(80).join("\n"), /\x1b\[2J/)
   assert.match(output(), /› 2 commands/)
   assert.doesNotMatch(output(), /pwd/)
   assert.match(output(), /● Use wc\./)
   assert.match(output(), /✻ Worked for \d+s · done /)
   assert.match(transcript.render(80).join("\n"), /\x1b\[34mwc/)
 
-  // start the transcript several rows below the top of the terminal
-  const offset = 4
   function click(label) {
     ui.renderNow()
-    const { hardwareCursorRow } = ui.captureRenderState()
-    const header = output().split("\n").findIndex(line => line.includes(label))
-    assert.notEqual(header, -1)
-    press(`\x1b[<0;5;${offset + header + 1}M`)
-    press(`\x1b[<0;5;${offset + header + 1}m`)
-    assert.equal(write.mock.calls.at(-1).arguments[0], "\x1b[6n")
-    press(`\x1b[${offset + hardwareCursorRow + 1};3R`)
+    const { previousLines, hardwareCursorRow, previousViewportTop } = ui.captureRenderState()
+    const row = previousLines.findIndex(line => stripTerminalSequences(line).includes(label))
+    assert.notEqual(row, -1)
+    // short chats leave room for shell rows above the inline chat.
+    const offset = Math.min(4, ui.terminal.rows - previousLines.length)
+    const y = row + offset + 1
+    assert.ok(row >= previousViewportTop && y <= ui.terminal.rows)
+    press(`\x1b[<0;5;${y}M`)
+    press(`\x1b[<0;5;${y}m`)
+    if (previousLines.length < ui.terminal.rows) {
+      assert.equal(write.mock.calls.at(-1).arguments[0], "\x1b[6n")
+      press(`\x1b[${hardwareCursorRow + offset + 1};3R`)
+    }
   }
+  assert.ok(write.mock.calls.some(call => call.arguments[0].includes("\x1b[?1000h")))
   click("2 commands")
-  assert.match(output(), /› 2 commands/)
   assert.match(output(), /pwd · completed/)
-  assert.match(output(), /wc -l test · completed/)
   click("pwd")
   assert.match(output(), /exit: 0\s+\/tmp/)
   assert.doesNotMatch(output(), /3 test/)
@@ -176,9 +228,14 @@ test("send multiline prompts to one agent and interrupt a follow-up", async t =>
   assert.doesNotMatch(output(), /\/tmp/)
   click("2 commands")
   assert.doesNotMatch(output(), /pwd/)
+
   press("\x0f")
   assert.match(output(), /pwd · completed/)
-  press("\x0f")
+  assert.doesNotMatch(output(), /3 test/)
+  press("\x1b[111;6u")
+  assert.match(output(), /exit: 0\s+\/tmp/)
+  assert.match(output(), /3 test/)
+  press("\x1b[111;6u")
   assert.doesNotMatch(output(), /pwd/)
 
   press("c")
@@ -206,6 +263,7 @@ test("send multiline prompts to one agent and interrupt a follow-up", async t =>
   assert.match(panel(), /Allow \[ctrl\+y\]\s+Deny \[ctrl\+x\]/)
   assert.doesNotMatch(panel(), /requestedSchema|pwd/)
   press("y")
+  press("\x0e")
   assert.equal(editor.getText(), "y")
   assert.equal(decisions.mock.callCount(), 0)
   press("\x19")
@@ -220,13 +278,7 @@ test("send multiline prompts to one agent and interrupt a follow-up", async t =>
   press("\x18")
   await setImmediate()
   assert.match(panel(), /Timed out/)
-  ui.renderNow()
-  const state = ui.captureRenderState()
-  const row = state.previousLines.findIndex(line => line.includes("Deny"))
-  assert.ok(row >= 0)
-  const column = stripTerminalSequences(state.previousLines[row]).indexOf("Deny")
-  press(`\x1b[<0;${column + 1};${row + 1}m`)
-  press(`\x1b[${state.hardwareCursorRow + 1};3R`)
+  press("\x18")
   await setImmediate()
   assert.equal(decisions.mock.callCount(), 3)
   assert.deepEqual(decisions.mock.calls[2].arguments, [
@@ -283,12 +335,7 @@ test("send multiline prompts to one agent and interrupt a follow-up", async t =>
   back()
   assert.match(panel(), /● Blue/)
   next()
-  ui.renderNow()
-  const list = ui.captureRenderState()
-  const one = list.previousLines.findIndex(line => line.includes("[ ] One"))
-  assert.ok(one >= 0)
-  press(`\x1b[<0;6;${one + 1}m`)
-  press(`\x1b[${list.hardwareCursorRow + 1};3R`)
+  press(" ")
   assert.match(panel(), /\[x\] One/)
   press("\x0a")
   press("\x1b[B")
@@ -335,11 +382,11 @@ test("send multiline prompts to one agent and interrupt a follow-up", async t =>
   assert.match(output(), /› 2 agents/)
   assert.match(panel(), /2 subagents running/)
   assert.doesNotMatch(panel(), /Cedar/)
-  ui.renderNow()
-  const { hardwareCursorRow, previousLines } = ui.captureRenderState()
-  const spinner = previousLines.findIndex(line => line.includes("2 subagents running"))
-  press(`\x1b[<0;2;${spinner + 1}m`)
-  press(`\x1b[${hardwareCursorRow + 1};3R`)
+  click("2 subagents running")
+  assert.match(panel(), /Cedar/)
+  click("2 subagents running")
+  assert.doesNotMatch(panel(), /Cedar/)
+  press("\x13")
   assert.match(panel(), / Cedar · Opus/)
   assert.match(panel(), /Juniper/)
   assert.doesNotMatch(panel(), /Elsewhere/)
@@ -347,94 +394,35 @@ test("send multiline prompts to one agent and interrupt a follow-up", async t =>
   assert.doesNotMatch(panel(), /Cedar/)
   assert.match(panel(), /1 subagent running/)
   child("Juniper", "completed")
-  assert.match(panel(), /No running subagents/)
+  assert.doesNotMatch(panel(), /running|Juniper/)
   press("\x0f")
   assert.match(output(), / Cedar · Opus · completed · 17.6s/)
   assert.doesNotMatch(output(), /Sub-agent/)
-  const providerTimeline = t.mock.method(daemon, "fetchProviderSubagentTimeline", async (parent, id) => {
-    assert.equal(parent, "test")
-    return { rows: id === "Cedar"
-      ? [{ item: { type: "user_message", text: "Wait ten seconds.\nThen reply." } }]
-      : [{ item: { type: "assistant_message", text: "Ready" } },
-         { item: { type: "user_message", text: "Later follow-up" } }] }
-  })
-  click("Cedar · Opus")
-  await setImmediate()
-  assert.match(output(), /Prompt\s+Wait ten seconds\.\s+Then reply\./)
-  click("Cedar · Opus")
-  click("Cedar · Opus")
-  assert.equal(providerTimeline.mock.callCount(), 1)
-  click("Juniper · Opus")
-  await setImmediate()
-  assert.match(output(), /Paseo did not include the prompt/)
-  assert.match(output(), /Output\s+Ready/)
-  assert.doesNotMatch(output(), /Later follow-up/)
-  let stream
-  const stop = t.mock.fn()
-  const subscribe = t.mock.method(daemon, "subscribeAgentTimeline", (id, listener) => {
-    assert.equal(id, "pine")
-    stream = listener
-    return Object.assign(stop, { ready: Promise.resolve() })
-  })
   const agent = {
     id: "pine", title: "Pine", provider: "claude", model: "Sonnet", status: "running",
+    labels: { "paseo.parent-agent-id": "test" }, pendingPermissions: [],
     createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
   }
   managedUpdate({ type: "agent_update", payload: { kind: "upsert", agent } })
   assert.match(panel(), / Pine · Sonnet/)
-  const entries = [{ item: { type: "user_message", text: "Task for pine" } }]
-  t.mock.method(daemon, "fetchAgentTimeline", async () => ({ entries, window: { maxSeq: entries.length } }))
-  click("Pine · Sonnet")
-  await setImmediate()
-  assert.match(output(), /Task for pine/)
-  function emit(item) {
-    entries.push({ item })
-    stream({ type: "agent_stream", payload: { seq: entries.length, event: { type: "timeline", item } } })
-  }
-  emit({ type: "tool_call", name: "shell", status: "running" })
-  assert.match(output(), /shell · running/)
-  function clickRunningChild() {
-    ui.renderNow()
-    const state = ui.captureRenderState()
-    const y = state.previousLines.findLastIndex(line => line.includes("Pine · Sonnet"))
-    press(`\x1b[<0;6;${y + 1}m`)
-    press(`\x1b[${state.hardwareCursorRow + 1};3R`)
-  }
-  clickRunningChild()
-  assert.equal(subscribe.mock.callCount(), 1)
-  assert.match(panel(), /shell · running/)
-  emit({ type: "assistant_message", text: "Checking `file.ts`" })
-  assert.match(panel(), /Output\s+Checking file.ts/)
-  assert.match(output(), /Output\s+Checking file.ts/)
-  assert.match(transcript.render(80).join("\n"), /\x1b\[34mfile.ts/)
-  clickRunningChild()
-  assert.equal(stop.mock.callCount(), 0)
-  assert.doesNotMatch(panel(), /Checking file.ts/)
-  press("\x0f")
-  assert.equal(stop.mock.callCount(), 1)
-  assert.doesNotMatch(output(), /Checking file.ts/)
-  press("\x0f")
-  await setImmediate()
-  emit({ type: "assistant_message", text: "\n\n---\n\nAll clear." })
-  assert.match(output(), /All clear\./)
-  emit({ type: "assistant_message", text: "\n\n" + "more\n".repeat(12) + "Newest line" })
-  assert.match(output(), /Newest line\s+› Show \d+ earlier lines/)
-  assert.doesNotMatch(output(), /Checking file.ts/)
-  click("earlier lines")
-  assert.match(output(), /Checking file.ts/)
-  entries.push({ item: { type: "assistant_message", text: " Final report." } })
-  managedUpdate({ type: "agent_update", payload: { kind: "remove", agentId: "pine" } })
-  await setImmediate()
-  assert.equal(stop.mock.callCount(), 2)
-  assert.match(output(), /Final report\./)
+  assert.equal(activity.render(28).filter(line => line.includes("Pine")).length, 1)
+  press("\x13")
   assert.doesNotMatch(panel(), /Pine/)
+  managedUpdate({ type: "agent_update", payload: { kind: "remove", agentId: "pine" } })
+  assert.doesNotMatch(panel(), /subagent/)
   press("\x1b")
   assert.equal(cancel.mock.callCount(), 0)
   request("interrupted")
+  cancel.mock.mockImplementationOnce(async () => { throw new Error("Cancel refused") })
   press("\x03")
   assert.deepEqual(cancel.mock.calls[0].arguments, ["test"])
-  assert.doesNotMatch(panel(), /Allow/)
+  await setImmediate()
+  assert.match(output(), /Cancel refused/)
+  assert.match(panel(), /Allow/)
+  assert.equal(editor.disableSubmit, true)
+  press("\x03")
   receive({ event: { type: "turn_canceled" } })
+  assert.doesNotMatch(panel(), /Allow/)
 
   const image = { bytes: Buffer.from("image"), mimeType: "image/png" }
   const uploaded = id => ({
@@ -443,20 +431,28 @@ test("send multiline prompts to one agent and interrupt a follow-up", async t =>
   const upload = t.mock.method(daemon, "uploadFile", async ({ bytes }) => ({
     file: uploaded(bytes.toString()), error: null,
   }))
-  const read = t.mock.method(clipboard, "readImage", async () => image)
-  const paste = async () => {
+  function requestPaste() {
     press("\x1b[118;5u")
-    await setImmediate()
+    const request = write.mock.calls.at(-1).arguments[0]
+    const id = request.match(/5522;type=read:id=([^;]+)/)[1]
+    return status => press(`\x1b]5522;type=read:id=${id}:status=${status}\x1b\\`)
+  }
+  function paste({ bytes } = image) {
+    const reply = requestPaste()
+    reply("OK")
+    for (const chunk of [bytes.subarray(0, 2), bytes.subarray(2)]) {
+      reply("DATA:mime=aW1hZ2UvcG5n;" + chunk.toString("base64"))
+    }
+    reply("DONE")
   }
   const draft = () => stripTerminalSequences(composer.render(80).join("\n"))
   press("\x1b[200~what do you see \x1b[201~")
-  await paste()
+  paste()
   assert.match(draft(), /❯ what do you see \[Image #1\]/)
   assert.match(stripTerminalSequences(composer.render(25).join("\n")), /\n  .*\[Image #1\]/)
   press("\x1b[D")
   const other = { ...image, bytes: Buffer.from("other") }
-  read.mock.mockImplementationOnce(async () => other)
-  await paste()
+  paste(other)
   assert.match(draft(), /what do you see \[Image #2\]\[Image #1\]/)
   press("\x7f")
   assert.match(draft(), /what do you see \[Image #1\]/)
@@ -476,9 +472,9 @@ test("send multiline prompts to one agent and interrupt a follow-up", async t =>
   assert.doesNotMatch(draft(), /Image #/)
   receive({ event: { type: "turn_completed" } })
 
-  await paste()
+  paste()
   assert.match(draft(), /❯ \[Image #1\]\s*\n/)
-  await paste()
+  paste()
   press("\x7f")
   assert.match(draft(), /❯ \[Image #1\]\s*\n/)
   press("\x1b[13;5u")
@@ -486,7 +482,7 @@ test("send multiline prompts to one agent and interrupt a follow-up", async t =>
   assert.deepEqual(sent.at(-1), { text: "", attachments: [{ ...uploaded("image"), role: "image" }] })
   receive({ event: { type: "turn_completed" } })
 
-  await paste()
+  paste()
   press("\x1b[D")
   press("\x1b[3~")
   assert.equal(editor.getText(), "")
@@ -495,27 +491,34 @@ test("send multiline prompts to one agent and interrupt a follow-up", async t =>
   assert.equal(sent.at(-1), "literal [Image #1]")
   receive({ event: { type: "turn_completed" } })
 
-  await paste()
+  paste()
   press("d")
   press("\x03")
   assert.equal(editor.getText(), "")
   assert.doesNotMatch(draft(), /Image #/)
   upload.mock.mockImplementationOnce(async () => ({ file: null, error: "Upload denied" }))
-  await paste()
+  paste()
   press("\x1b[13;5u")
   await setImmediate()
   assert.match(output(), /Upload denied/)
   assert.equal(sent.at(-1), "literal [Image #1]")
 
-  read.mock.mockImplementation(async () => { throw new Error("Clipboard denied") })
+  const late = requestPaste()
   press("e")
-  await paste()
-  assert.match(output(), /Clipboard denied/)
+  press("\x03")
+  late("DATA:mime=aW1hZ2UvcG5n;aW1hZ2U=")
+  late("DONE")
+  assert.equal(editor.getText(), "e")
+  requestPaste()("EPERM")
+  assert.match(output(), /EPERM/)
   press("\x1b[13;5u")
   assert.equal(sent.at(-1), "e")
   receive({ event: { type: "turn_completed" } })
-  press("\x04")
+  const error = t.mock.method(console, "error", () => {})
+  receive({ event: { type: "error", error: "Lost timeline" } })
   assert.equal(close.mock.callCount(), 1)
+  assert.equal(editor.onSubmit, undefined)
+  assert.match(error.mock.calls[0].arguments.join(" "), /Lost timeline/)
   assert.ok(write.mock.calls.some(call => call.arguments[0].includes("\x1b[?1000l")))
 })
 
@@ -565,6 +568,7 @@ test("dismiss required questions and submit an empty answer for optional text", 
     const input = { questions: [{ header: "Note", question: "Comment?", options: [], allowEmpty }] }
     const sent = []
     const panel = new Permission({ kind: "question", name: "Question", input }, async response => sent.push(response), () => {})
+    panel.handleKey("x")
     panel.handleKey("\x18")
     assert.deepEqual(sent, [allowEmpty
       ? { behavior: "allow", updatedInput: { ...input, answers: { Note: "" } } }
@@ -580,18 +584,17 @@ test("show only the subagent information that Paseo supplies", () => {
   assert.equal(agentLabel(providerChild({ ...child, provider: "gemini" })), "Cedar · gemini")
 })
 
-test("keep a tool open as output arrives and expand a long preview", () => {
-  const group = new ToolGroup(() => {})
+test("keep individual output open across updates and toggle long previews", () => {
+  const group = new ToolGroup("calls")
   const tool = { callId: "1", name: "Read", status: "running", detail: { type: "read", filePath: "notes" } }
-  group.update(tool)
-  group.toggle()
   const render = () => group.render(60).map(stripTerminalSequences)
   function click(label) {
     const lines = render()
     const y = lines.findIndex(line => line.includes(label))
     assert.notEqual(y, -1)
-    group.handleMouse({ y, width: 60, height: lines.length })
+    assert.ok(group.handleMouse({ y, width: 60, height: lines.length })?.handled)
   }
+  group.update(tool)
   click("notes")
   assert.match(render().join("\n"), /Waiting for output/)
   const content = Array.from({ length: 15 }, (_, i) => `line ${i + 1}`).join("\n")
@@ -601,4 +604,90 @@ test("keep a tool open as output arrives and expand a long preview", () => {
   assert.match(render().join("\n"), /line 15/)
   click("Show less")
   assert.doesNotMatch(render().join("\n"), /line 15/)
+  group.setDetail("output")
+  assert.match(render().join("\n"), /line 15/)
+})
+
+test("click scrolled tool rows and keep the top text in place through ctrl+o", async t => {
+  const input = new StdinBuffer()
+  t.mock.getter(ui.terminal, "rows", () => 16)
+  t.mock.getter(ui.terminal, "columns", () => 80)
+  t.mock.method(daemon, "connect", async () => {})
+  t.mock.method(daemon, "close", async () => {})
+  t.mock.method(status, "start", () => {})
+  t.mock.method(ui.terminal, "start", handler => input.on("data", handler))
+  t.mock.method(ui.terminal, "stop", () => {})
+  const write = t.mock.method(ui.terminal, "write", () => {})
+  const { startChat } = await import("./chat.ts")
+  await startChat()
+  t.after(() => {
+    editor.clearDraft()
+    input.process("\x04")
+    transcript.clear()
+  })
+
+  function command(id, output = "result " + id) {
+    transcript.tool({
+      type: "tool_call", callId: id, name: "shell", status: "completed",
+      detail: { type: "shell", command: "echo " + id, output },
+    })
+  }
+  function frame() {
+    ui.renderNow()
+    return ui.captureRenderState().previousLines.slice(-ui.terminal.rows)
+      .map(line => stripTerminalSequences(line).trim())
+  }
+  function click(label) {
+    const y = frame().findIndex(line => line.includes(label)) + 1
+    assert.ok(y)
+    input.process(`\x1b[<0;4;${y}M\x1b[<0;4;${y}m`)
+  }
+
+  command("earlier")
+  transcript.message(Array.from({ length: 20 }, (_, i) => "reading " + i).join("\n"))
+  command("target")
+  transcript.message("later\n".repeat(ui.terminal.rows + 10))
+  assert.ok(frame().some(line => line.includes("❯")))
+  const start = write.mock.callCount()
+  const ticks = Math.ceil((ui.viewportTop - 14) / 3)
+  input.process("\x1b[<64;4;3M".repeat(ticks))
+  const top = frame()[0]
+  assert.match(top, /reading/)
+  click("1 command")
+  click("echo target")
+  assert.ok(frame().includes("result target"))
+  assert.equal(frame()[0], top)
+  click("echo target")
+  click("1 command")
+  input.process("\x0f")
+  assert.ok(frame().some(line => line.includes("echo target")))
+  assert.equal(frame()[0], top)
+  transcript.message("new output")
+  input.process("\x0f")
+  assert.equal(frame()[0], top)
+  assert.ok(!frame().some(line => line.includes("❯")))
+
+  input.process("\x1b[111;6u") // ctrl+shift+o
+  assert.ok(frame().includes("result target"))
+  const before = ui.viewportTop
+  command("earlier", "first\nsecond\nthird")
+  assert.equal(frame()[0], top)
+  assert.equal(ui.viewportTop, before + 2)
+  click("echo target")
+  assert.ok(!frame().includes("result target"))
+  input.process("\x1b[111;6u")
+  assert.equal(frame()[0], top)
+
+  const writes = write.mock.calls.slice(start).map(call => call.arguments[0]).join("")
+  assert.doesNotMatch(writes, /\x1b\[\?1000l|\x1b\[3J/)
+  input.process("\x1b[1;5F") // ctrl+end
+  assert.ok(frame().some(line => line.includes("❯")))
+  input.process("\x1b[5~") // page up
+  assert.ok(!frame().some(line => line.includes("❯")))
+  input.process("\x1b[<65;4;3M".repeat(5))
+  assert.ok(frame().some(line => line.includes("❯")))
+  input.process("\x1b[5~")
+  assert.ok(!frame().some(line => line.includes("❯")))
+  input.process("z")
+  assert.ok(frame().some(line => line.includes("❯ z")))
 })

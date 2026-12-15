@@ -8,6 +8,8 @@ export const keys = {
   exit: "ctrl+d",
   pasteImage: "ctrl+v",
   toggleTools: "ctrl+o",
+  toolOutput: "ctrl+shift+o",
+  toggleAgents: "ctrl+s",
   approve: "ctrl+y",
   deny: "ctrl+x",
   panelBack: "left",

@@ -1,26 +1,34 @@
-import { execFile } from "node:child_process"
-import { promisify } from "node:util"
+const formats = ["image/png", "image/jpeg", "image/webp", "image/gif"]
+const types = Buffer.from(formats.join(" ")).toString("base64")
 
-const run = promisify(execFile)
+// kitty sends osc 5522 replies alongside keystrokes, even over ssh.
+export class ImagePaste {
+  private id = crypto.randomUUID()
+  private chunks: Buffer[] = []
+  private mimeType = ""
+  private size = 0
+  readonly request = `\x1b]5522;type=read:id=${this.id};${types}\x1b\\`
 
-export const clipboard = {
-  async readImage() {
-    // kitten reads the local clipboard over the tty, even through ssh.
-    // let it consume the terminal replies before pi-tui resumes reading keys.
-    process.stdin.pause()
-    try {
-      const { stdout } = await run("kitten", ["clipboard", "-g", "-m", "image/png", "/dev/stdout"], {
-        encoding: "buffer", maxBuffer: 20 * 1024 * 1024, timeout: 30_000,
-      })
-      if (!stdout.length) throw new Error("No image on the clipboard")
-      return { bytes: stdout, mimeType: "image/png" }
-    } catch (error) {
-      if (error instanceof Error && "stderr" in error && Buffer.isBuffer(error.stderr) && error.stderr.length) {
-        throw new Error(error.stderr.toString().trim().replace(/^Error: /, ""))
-      }
-      throw error
-    } finally {
-      process.stdin.resume()
+  receive(data: string) {
+    const [, header, bytes] = data.replace(/(?:\x1b\\|\x07)$/, "").split(";")
+    const fields = new URLSearchParams(header.replaceAll(":", "&"))
+    if (fields.get("id") !== this.id) return
+    const status = fields.get("status")
+    if (status === "OK") return
+    if (status === "DONE") {
+      if (!this.size) throw new Error("No image on the clipboard")
+      return { bytes: Buffer.concat(this.chunks), mimeType: this.mimeType }
     }
-  },
+    if (status !== "DATA") throw new Error(status || "Invalid clipboard response")
+
+    // kitty may send the same image in multiple formats. take only the first.
+    const type = Buffer.from(fields.get("mime") ?? "", "base64").toString()
+    if (!formats.includes(type)) return
+    this.mimeType ||= type
+    if (type !== this.mimeType) return
+    const chunk = Buffer.from(bytes ?? "", "base64")
+    this.size += chunk.length
+    if (this.size > 20 * 1024 * 1024) throw new Error("Image exceeds 20 MiB")
+    this.chunks.push(chunk)
+  }
 }

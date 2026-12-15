@@ -8,21 +8,26 @@ import { api, daemon } from "./daemon.ts"
 import { color, providerIcons } from "./style.ts"
 
 const run = promisify(execFile)
-const modules = ["directory", "rust", "python", "git_branch", "git_commit", "git_state", "git_status", "git_metrics"]
 
+// render the shell's first line with minimum fill, skipping its input line.
 async function starship() {
-  const cwd = process.cwd()
-  const [directory, ...right] = await Promise.all(modules.map(async name => {
-    const { stdout } = await run("starship", ["module", name, "--path", cwd, "--logical-path", cwd])
-    // match config/agents/statusline.py and restore gray after red and green.
-    const text = stdout
+  const { stdout } = await run("starship", ["prompt", "--terminal-width", "1"], {
+    // fish inserts a clear-screen sequence before the first line.
+    env: { ...process.env, STARSHIP_SHELL: "" },
+  })
+  return formatPrompt(stdout)
+}
+
+export function formatPrompt(stdout: string) {
+  // starship renders $fill as a separately styled space at minimum width.
+  return stdout.trim().split("\n")[0]
+    .split(/\x1b\[[\d;]+m +\x1b\[0m/, 2)
+    .filter(part => stripTerminalSequences(part).trim())
+    .map(part => part
       .replace(/\x1b\[(?!(?:0|3[12]|9[12])m)[0-9;]*m/g, "")
-      .replace(/^((?:\x1b\[[0-9;]*m)*)\s+/, "$1")
-      .replace(/\s+((?:\x1b\[[0-9;]*m)*)$/, "$1")
       .replaceAll("\x1b[0m", "\x1b[39m")
-    return stripTerminalSequences(text).trim() ? text : ""
-  }))
-  return [directory, right.filter(Boolean).join(" ")].filter(Boolean).join(" | ")
+      .trim())
+    .join(" | ")
 }
 
 function percent(value: number) {

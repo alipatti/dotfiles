@@ -1,11 +1,9 @@
 import { isDeepStrictEqual } from "node:util"
-import {
-  isKeyRepeat, matchesKey, stripTerminalSequences, Text, visibleWidth, wrapTextWithAnsi, type KeyId, type TuiMouseEvent,
-} from "@earendil-works/pi-tui"
+import { isKeyRepeat, matchesKey, Text, type KeyId } from "@earendil-works/pi-tui"
 import type { AgentPermissionAction, AgentPermissionRequest, AgentPermissionResponse } from "@getpaseo/protocol/agent-types"
 import { editorKeys, keys } from "./config.ts"
 import { QuestionForm } from "./questions.ts"
-import { color } from "./style.ts"
+import { clean, color } from "./style.ts"
 
 function details(request: AgentPermissionRequest) {
   const { input, detail, mcp, metadata } = request
@@ -19,7 +17,7 @@ function details(request: AgentPermissionRequest) {
 }
 
 type Action = AgentPermissionResponse | "submit" | "dismiss"
-type Choice = { action: AgentPermissionResponse, key?: KeyId, label: string }
+type Choice = { action: AgentPermissionResponse, key: KeyId, label: string }
 
 function choices(request: AgentPermissionRequest): Choice[] {
   if (request.kind === "question") return []
@@ -32,10 +30,11 @@ function choices(request: AgentPermissionRequest): Choice[] {
   const approve = allow.length === 1 ? allow[0] :
     allow.find(action => action.intent === "implement" || ["once", "allow_once"].includes(action.id))
   const deny = actions.find(action => action.behavior === "deny")
+  let extra = 0
   return actions.map(action => {
-    const key = action === approve ? keys.approve : action === deny ? keys.deny : undefined
+    const key = action === approve ? keys.approve : action === deny ? keys.deny : `alt+${++extra}` as KeyId
     const style = action.behavior === "allow" ? color.green : color.red
-    const label = style(stripTerminalSequences(action.label))
+    const label = style(clean(action.label))
     const response: AgentPermissionResponse = action.behavior === "allow"
       ? { behavior: "allow", selectedActionId: action.id }
       : { behavior: "deny", selectedActionId: action.id, message: "Denied by user" }
@@ -47,7 +46,6 @@ export class Permission {
   private header: Text
   readonly form?: QuestionForm
   private choices: Choice[]
-  private buttons: { x: number, y: number, end: number, action: Action }[] = []
   private submit: (response: AgentPermissionResponse) => Promise<void>
   private redraw: () => void
   private sending = false
@@ -62,8 +60,8 @@ export class Permission {
     if (question) this.form = QuestionForm.from(request)
     const description = [request.description, !question && details(request)].filter(Boolean).join("\n")
     this.header = new Text([
-      color.yellow(stripTerminalSequences(title)),
-      stripTerminalSequences(description),
+      color.yellow(clean(title)),
+      clean(description),
       question && color.dim("Open Paseo to answer this question"),
     ].filter(Boolean).join("\n"), 2, 0)
   }
@@ -78,7 +76,7 @@ export class Permission {
       if (response) await this.submit(response)
     } catch (error) {
       this.sending = false
-      this.error = stripTerminalSequences(String(error))
+      this.error = clean(String(error))
       this.redraw()
     }
   }
@@ -87,7 +85,7 @@ export class Permission {
     let action: Action | undefined
     if (this.form && matchesKey(data, editorKeys["tui.input.submit"])) action = "submit"
     else if (this.form && matchesKey(data, keys.deny)) action = "dismiss"
-    else action = this.choices.find(({ key }) => key && matchesKey(data, key))?.action
+    else action = this.choices.find(({ key }) => matchesKey(data, key))?.action
     if (action) {
       if (!isKeyRepeat(data)) void this.respond(action)
     } else if (this.form && !this.sending) {
@@ -98,47 +96,16 @@ export class Permission {
     return true
   }
 
-  handleMouse(event: TuiMouseEvent) {
-    if (this.sending) return
-    const { x, y } = event
-    const hit = this.buttons.find(button => button.y === y && x >= button.x && x < button.end)
-    if (!hit) {
-      const result = this.form?.current.handleMouse({ ...event, y: y - 1 })
-      if (result?.handled) this.error = ""
-      return result
-    }
-    void this.respond(hit.action)
-    return { handled: true }
-  }
-
   invalidate() {
     this.header.invalidate()
   }
 
   render(width: number) {
     const lines = ["", ...(this.form ?? this.header).render(width)]
-    this.buttons = []
     if (this.sending) return [...lines, ...new Text(color.dim("Sending decision…"), 2, 0).render(width)]
     if (this.error) lines.push(...new Text(color.red(this.error), 2, 0).render(width))
-    const padding = " ".repeat(Math.min(2, width - 1))
-    const buttons = this.choices.map(({ action, label, key }) => ({
-      action, label: label + (key ? color.dim(` [${key}]`) : ""),
-    }))
-    const inline = visibleWidth(padding + buttons.map(choice => choice.label).join("   ")) <= width
-    let row = ""
-    for (const { action, label } of buttons) {
-      for (const part of wrapTextWithAnsi(label, width - padding.length)) {
-        if (row && !inline) {
-          lines.push(row)
-          row = ""
-        }
-        row += row ? "   " : padding
-        const x = visibleWidth(row)
-        row += part
-        this.buttons.push({ action, x, y: lines.length, end: visibleWidth(row) })
-      }
-    }
-    if (row) lines.push(row)
+    const buttons = this.choices.map(({ label, key }) => label + color.dim(` [${key}]`))
+    if (buttons.length) lines.push(...new Text(buttons.join("   "), 2, 0).render(width))
     return lines
   }
 }

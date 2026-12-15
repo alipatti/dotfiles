@@ -2,25 +2,22 @@ import {
   CombinedAutocompleteProvider,
   Container, Editor, KeybindingsManager, Loader, ProcessTerminal,
   getKeybindings, SelectList, type SelectItem, type SelectListLayoutOptions,
-  type SlashCommand, type TuiMouseEvent,
-  setKeybindings, Text, TUI_KEYBINDINGS,
+  type SlashCommand, type TuiMouseEvent, truncateToWidth, setKeybindings, TUI_KEYBINDINGS,
 } from "@earendil-works/pi-tui"
-import { editorKeys, initialModel, type Model } from "./config.ts"
+import { editorKeys, initialModel, keys, type Model } from "./config.ts"
 import { daemon } from "./daemon.ts"
 import { ChatScreen } from "./screen.ts"
 import { Status } from "./status.ts"
-import { color, markdown } from "./style.ts"
-import { ToolRow } from "./tools.ts"
+import { color, prompt } from "./style.ts"
+import { agentLabel } from "./tools.ts"
 import type { Subagent } from "./subagents.ts"
-
-const prompt = color.whiteBright("❯ ")
 
 class Prompt extends Editor {
   constructor() {
     super(ui, { borderColor: color.gray, selectList: selectTheme }, { paddingX: 2 })
   }
 
-  // let enter fall through to newline. tab and clicks apply the highlighted suggestion.
+  // let enter fall through to newline. tab applies the highlighted suggestion.
   protected override confirmAutocomplete() {
     return "none" as const
   }
@@ -76,7 +73,8 @@ class ChatCompletions extends CombinedAutocompleteProvider {
 setKeybindings(new KeybindingsManager(TUI_KEYBINDINGS, editorKeys))
 
 export const ui = new ChatScreen(new ProcessTerminal(), true)
-export const transcript = new Container()
+
+export const transcript = ui.transcript
 export const activity = ui.activity
 const selectTheme = {
   selectedPrefix: color.cyan,
@@ -126,10 +124,32 @@ class ChatPrompt extends Prompt {
     const createList = this["createAutocompleteList"].bind(this)
     this["createAutocompleteList"] = (prefix: string, items: SelectItem[]) =>
       preventWrap(createList(prefix, items), items)
+    let lastPaste: { raw: string, line: number, col: number } | undefined
     // clear stale matches before tab can replace the wrong prefix during a new search.
     this.onChange = () => {
+      ui.follow()
+      lastPaste = undefined
       if (this.isShowingAutocomplete()) this.setAutocompleteProvider(this.completions)
     }
+    // hook complete bracketed pastes so pi-tui still handles buffering and filtering.
+    const paste = this["handlePaste"].bind(this)
+    this["handlePaste"] = (raw: string) => {
+      const { line, col } = this.getCursor()
+      const id = this["pasteCounter"]
+      if (lastPaste?.raw === raw && lastPaste.line === line && lastPaste.col === col) {
+        const text = this["pastes"].get(id)
+        if (text) {
+          // backspace removes the marker and saves the undo snapshot for both steps.
+          this["handleBackspace"]()
+          this["cancelAutocomplete"]()
+          this["insertTextAtCursorInternal"](text)
+          return
+        }
+      }
+      paste(raw)
+      if (this["pasteCounter"] > id) lastPaste = { raw, ...this.getCursor() }
+    }
+
     // pi-tui uses this private hook for cursor movement, wrapping, and deletion.
     // merge image markers into single segments alongside its large text pastes.
     const segment = this["segment"].bind(this)
@@ -182,116 +202,50 @@ class ChatPrompt extends Prompt {
 }
 
 export const editor = new ChatPrompt()
-ui.wantsMouse = () => editor.isShowingAutocomplete()
 export const composer = new Container()
 composer.addChild(editor)
 
 export const status = new Status(ui)
-ui.addChild(transcript)
-ui.addChild(activity)
 ui.addChild(composer)
 ui.addChild(status)
 ui.setFocus(editor)
 
 export class Spinner extends Loader {
-  private expanded = false
-  private panel = new Container()
+  expanded = false
+  private agents: string[] = []
   private task = "Thinking…"
-  private rows = new Map<string, ToolRow>()
 
   constructor() {
-    super(ui, color.yellow, color.dim, "Thinking…")
+    super(ui, color.yellow, color.dim)
+    this.setMessage(this.task)
   }
 
-  showAgents(children: Subagent[]) {
-    this.panel.clear()
-    const active = new Map<string, ToolRow>()
-    for (const child of children) {
-      const row = this.rows.get(child.callId) ?? new ToolRow(() => ui.requestRender())
-      row.update(child)
-      active.set(child.callId, row)
-      this.panel.addChild(row)
-    }
-    for (const [id, row] of this.rows) {
-      if (!active.has(id)) row.setVisible(false)
-    }
-    this.rows = active
-    if (!children.length) this.panel.addChild(new Text(color.dim("No running subagents"), 3, 0))
+  showAgents(children: Iterable<Subagent>) {
+    this.agents = Array.from(children, agentLabel)
     this.setMessage(this.task)
+  }
+
+  get canExpand() {
+    return this.agents.length > 0
+  }
+
+  handleMouse({ y, width }: TuiMouseEvent) {
+    if (!this.canExpand || y < 1 || y >= super.render(width).length) return
+    this.expanded = !this.expanded
+    return { handled: true }
   }
 
   override setMessage(task: string) {
     this.task = task
-    const n = this.rows.size
-    super.setMessage(n ? `${task} · ${n} subagent${n === 1 ? "" : "s"} running` : task)
-  }
-
-  handleMouse(event: TuiMouseEvent) {
-    const offset = super.render(event.width).length
-    if (event.y > 0 && event.y < offset) {
-      this.expanded = !this.expanded
-      for (const row of this.rows.values()) row.setVisible(this.expanded)
-      return { handled: true }
-    }
-    if (this.expanded) {
-      return this.panel.handleMouse({ ...event, y: event.y - offset, height: event.height - offset })
-    }
-  }
-
-  hide() {
-    this.stop()
-    this.expanded = false
-    for (const row of this.rows.values()) row.setVisible(false)
+    const n = this.agents.length
+    super.setMessage(n ? `${task} · ${n} subagent${n === 1 ? "" : "s"} running [${keys.toggleAgents}]` : task)
   }
 
   override render(width: number) {
     const lines = super.render(width)
-    return this.expanded ? lines.concat(this.panel.render(width)) : lines
-  }
-}
-
-export function message(text: string) {
-  transcript.addChild(new Text("\n" + text, 0, 0))
-  ui.requestRender()
-}
-
-export function userMessage(text: string) {
-  const first = transcript.children.length === 0
-  const styled = text.replace(/(?<!`)`([^`\n]+)`(?!`)/g, (_, code) => color.blue(code))
-  const block = new Text(styled, 2, 0)
-  transcript.addChild({
-    invalidate: () => block.invalidate(),
-    render(width) {
-      const lines = block.render(width).map((line, index) =>
-        color.bgGray(index === 0 ? prompt + line.slice(2) : line)
-      )
-      return [first ? color.gray("─".repeat(width)) : "", ...lines]
-    },
-  })
-  ui.requestRender()
-}
-
-export function completed(start: number) {
-  const seconds = Math.round((performance.now() - start) / 1000)
-  const duration = seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`
-  const time = new Date().toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })
-  message(color.dim(`✻ Worked for ${duration} · done ${time}`))
-}
-
-export function reply() {
-  const block = markdown("", 2)
-  transcript.addChild({
-    invalidate: () => block.invalidate(),
-    render(width) {
-      const [first, ...rest] = block.render(width)
-      if (!first) return []
-      return ["", color.whiteBright("● ") + first.slice(2), ...rest]
-    },
-  })
-  let text = ""
-  return (chunk: string) => {
-    text += chunk
-    block.setText(text)
-    ui.requestRender()
+    if (this.expanded) {
+      for (const label of this.agents) lines.push(truncateToWidth("   " + color.dim(label), width))
+    }
+    return lines
   }
 }

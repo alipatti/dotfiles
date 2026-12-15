@@ -64,7 +64,8 @@ test("complete commands, change models, compact, and start a fresh chat", async 
   }))
   t.mock.method(api.workspaces, "create", async () => ({ agents: { create } }))
   setKittyProtocolActive(true)
-  await import("./chat.ts")
+  const { startChat } = await import("./chat.ts")
+  await startChat()
   t.after(() => { editor.setText(""); press("\x04") })
   const render = view => stripTerminalSequences(view.render(100).join("\n"))
   const submit = async text => {

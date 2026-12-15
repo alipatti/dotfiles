@@ -1,8 +1,9 @@
-import { Markdown } from "@earendil-works/pi-tui"
+import { Markdown, stripTerminalSequences } from "@earendil-works/pi-tui"
 import { highlight, supportsLanguage } from "cli-highlight"
 import { Chalk } from "chalk"
 
 export const color = new Chalk({ level: 1 })
+export const prompt = color.whiteBright("❯ ")
 export const providerIcons = new Map([
   ["antigravity", ""],
   ["claude", ""],
@@ -30,4 +31,9 @@ export function markdown(text: string, padding: number) {
     strikethrough: color.strikethrough,
     underline: color.underline,
   })
+}
+
+// a streamed chunk can end halfway through an escape sequence.
+export function clean(text: string) {
+  return stripTerminalSequences(text).replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "")
 }
