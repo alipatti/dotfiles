@@ -1,0 +1,20 @@
+{
+  "name": "paseo-chat",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node chat.ts",
+    "test": "node --test chat.test.mjs",
+    "check": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@earendil-works/pi-tui": "1.10.0",
+    "@getpaseo/client": "0.20.3",
+    "chalk": "6.0.1",
+    "cli-highlight": "2.1.11"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.5",
+    "typescript": "7.0.2"
+  }
+}
