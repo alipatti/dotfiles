@@ -3,6 +3,7 @@ import { test } from "node:test"
 import { setImmediate } from "node:timers/promises"
 import { setKittyProtocolActive, stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui"
 import { api, daemon } from "./daemon.ts"
+import { ToolGroup } from "./tools.ts"
 import { editor, transcript, ui } from "./ui.ts"
 
 test("send multiline prompts to one agent and interrupt a follow-up", async t => {
@@ -46,13 +47,14 @@ test("send multiline prompts to one agent and interrupt a follow-up", async t =>
   for (const text of ["**he", "llo**"]) {
     receive({ event: { type: "timeline", item: { type: "assistant_message", text } } })
   }
-  function tool(callId, command, status) {
-    const item = { type: "tool_call", name: "shell", callId, status, detail: { type: "shell", command } }
+  function tool(callId, command, status, output) {
+    const detail = { type: "shell", command, output, exitCode: output ? 0 : null }
+    const item = { type: "tool_call", name: "shell", callId, status, detail }
     receive({ event: { type: "timeline", item } })
   }
   tool("1", "pwd", "running")
-  tool("1", "pwd", "completed")
-  tool("2", "wc -l test", "completed")
+  tool("1", "pwd", "completed", "/tmp")
+  tool("2", "wc -l test", "completed", "3 test")
   const item = { type: "assistant_message", text: "\n\n---\n\nUse `wc`." }
   receive({ event: { type: "timeline", item } })
   receive({ event: { type: "turn_completed" } })
@@ -68,18 +70,28 @@ test("send multiline prompts to one agent and interrupt a follow-up", async t =>
 
   // start the transcript several rows below the top of the terminal
   const offset = 4
-  const { hardwareCursorRow } = ui.captureRenderState()
-  const header = output().split("\n").findIndex(line => line.includes("2 commands"))
-  press(`\x1b[<0;5;${offset + header + 1}M`)
-  press(`\x1b[<0;5;${offset + header + 1}m`)
-  assert.equal(write.mock.calls.at(-1).arguments[0], "\x1b[6n")
-  press(`\x1b[${offset + hardwareCursorRow + 1};3R`)
+  function click(label) {
+    ui.renderNow()
+    const { hardwareCursorRow } = ui.captureRenderState()
+    const header = output().split("\n").findIndex(line => line.includes(label))
+    assert.notEqual(header, -1)
+    press(`\x1b[<0;5;${offset + header + 1}M`)
+    press(`\x1b[<0;5;${offset + header + 1}m`)
+    assert.equal(write.mock.calls.at(-1).arguments[0], "\x1b[6n")
+    press(`\x1b[${offset + hardwareCursorRow + 1};3R`)
+  }
+  click("2 commands")
   assert.match(output(), /› 2 commands/)
   assert.match(output(), /pwd · completed/)
   assert.match(output(), /wc -l test · completed/)
-  ui.renderNow()
-  press(`\x1b[<0;5;${offset + header + 1}m`)
-  press(`\x1b[${offset + ui.captureRenderState().hardwareCursorRow + 1};3R`)
+  click("pwd")
+  assert.match(output(), /exit: 0\s+\/tmp/)
+  assert.doesNotMatch(output(), /3 test/)
+  click("wc -l test")
+  click("pwd")
+  assert.match(output(), /3 test/)
+  assert.doesNotMatch(output(), /\/tmp/)
+  click("2 commands")
   assert.doesNotMatch(output(), /pwd/)
   press("\x0f")
   assert.match(output(), /pwd · completed/)
@@ -102,4 +114,27 @@ test("send multiline prompts to one agent and interrupt a follow-up", async t =>
   press("\x04")
   assert.equal(close.mock.callCount(), 1)
   assert.ok(write.mock.calls.some(call => call.arguments[0].includes("\x1b[?1000l")))
+})
+
+test("keep a tool open as output arrives and expand a long preview", () => {
+  const group = new ToolGroup()
+  const tool = { callId: "1", name: "Read", status: "running", detail: { type: "read", filePath: "notes" } }
+  group.update(tool)
+  group.toggle()
+  const render = () => group.render(60).map(stripTerminalSequences)
+  function click(label) {
+    const lines = render()
+    const y = lines.findIndex(line => line.includes(label))
+    assert.notEqual(y, -1)
+    group.handleMouse({ y, width: 60, height: lines.length })
+  }
+  click("notes")
+  assert.match(render().join("\n"), /Waiting for output/)
+  const content = Array.from({ length: 15 }, (_, i) => `line ${i + 1}`).join("\n")
+  group.update({ ...tool, status: "completed", detail: { ...tool.detail, content } })
+  assert.doesNotMatch(render().join("\n"), /line 15/)
+  click("Show 5 more lines")
+  assert.match(render().join("\n"), /line 15/)
+  click("Show less")
+  assert.doesNotMatch(render().join("\n"), /line 15/)
 })

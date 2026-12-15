@@ -1,4 +1,4 @@
-import { Text, truncateToWidth, type TuiMouseEvent } from "@earendil-works/pi-tui"
+import { Container, stripTerminalSequences, Text, truncateToWidth, type TuiMouseEvent } from "@earendil-works/pi-tui"
 import type { PaseoAgentTimelineEvent } from "@getpaseo/client"
 import { color } from "./style.ts"
 
@@ -19,36 +19,123 @@ function describe({ name, detail }: Tool): [string, string] {
   }
 }
 
+function output(detail: Tool["detail"]) {
+  switch (detail.type) {
+    case "shell": return [
+      detail.cwd && `cwd: ${detail.cwd}`,
+      detail.exitCode != null && `exit: ${detail.exitCode}`,
+      detail.output,
+    ]
+    case "read":
+    case "write": return [detail.content]
+    case "edit": return detail.unifiedDiff ? [detail.unifiedDiff] : [
+      detail.oldString?.replace(/^/gm, "- "),
+      detail.newString?.replace(/^/gm, "+ "),
+    ]
+    case "search": return [
+      detail.content ?? detail.filePaths?.join("\n"),
+      detail.webResults?.map(result => `${result.title} · ${result.url}`).join("\n"),
+      detail.truncated && "Results truncated by Paseo",
+    ]
+    case "fetch": return [detail.code, detail.result]
+    case "sub_agent": return [detail.subAgentType, detail.childSessionId, detail.log]
+    case "worktree_setup": return [detail.worktreePath, detail.log]
+    case "plan":
+    case "plain_text": return [detail.text]
+    case "unknown": return [JSON.stringify({ input: detail.input, output: detail.output }, null, 2)]
+  }
+}
+
+function body(tool: Tool) {
+  const parts = output(tool.detail)
+  if (tool.status === "failed") {
+    parts.push(typeof tool.error === "string" ? tool.error : JSON.stringify(tool.error, null, 2))
+  }
+  const text = stripTerminalSequences(parts.filter(Boolean).join("\n")).trimEnd()
+  return new Text(text || color.dim(tool.status === "running" ? "Waiting for output…" : "No output"), 6, 0)
+}
+
 const arrow = color.white("› ")
+const previewLines = 10
 
 export function isToolHeader(line: string) {
-  return line.startsWith(arrow)
+  return line.trimStart().startsWith(arrow)
+}
+
+class ToolRow {
+  tool!: Tool
+  name = ""
+  private header = new Text("", 4, 0)
+  private content?: Text
+  private expanded = false
+  private full = false
+
+  update(tool: Tool) {
+    this.tool = tool
+    this.content = undefined
+    const [name, label] = describe(tool)
+    this.name = name
+    const style = tool.status === "failed" ? color.red : color.dim
+    this.header.setText(`${stripTerminalSequences(label)} ${style("· " + tool.status)}`)
+  }
+
+  render(width: number) {
+    const [first, ...rest] = this.header.render(width)
+    const lines = ["  " + arrow + first.slice(4), ...rest]
+    if (!this.expanded) return lines
+
+    this.content ??= body(this.tool)
+    const output = this.content.render(width)
+    if (output.length <= previewLines) return lines.concat(output)
+
+    const action = this.full ? "Show less" : `Show ${output.length - previewLines} more lines`
+    return lines.concat(this.full ? output : output.slice(0, previewLines),
+      truncateToWidth("    " + arrow + color.dim(action), width))
+  }
+
+  handleMouse({ y, width, height }: TuiMouseEvent) {
+    if (y < this.header.render(width).length) {
+      this.expanded = !this.expanded
+      this.full = false
+    } else if (y === height - 1 && this.content && this.content.render(width).length > previewLines) {
+      this.full = !this.full
+    } else {
+      return
+    }
+    return { handled: true }
+  }
+
+  invalidate() {
+    this.header.invalidate()
+    this.content?.invalidate()
+  }
 }
 
 export class ToolGroup {
-  private calls = new Map<string, { name: string, status: Tool["status"], label: string }>()
+  private calls = new Map<string, ToolRow>()
   private expanded = false
-  private details = new Text("", 2, 0)
+  private details = new Container()
   private summary = ""
 
   update(tool: Tool) {
-    const [name, label] = describe(tool)
-    this.calls.set(tool.callId, { name, status: tool.status, label })
+    let row = this.calls.get(tool.callId)
+    if (!row) {
+      row = new ToolRow()
+      this.calls.set(tool.callId, row)
+      this.details.addChild(row)
+    }
+    row.update(tool)
     const counts = new Map<string, number>()
-    const rows = []
     let failures = 0
     for (const call of this.calls.values()) {
       counts.set(call.name, (counts.get(call.name) ?? 0) + 1)
-      if (call.status === "failed") failures++
-      const style = call.status === "failed" ? color.red : color.dim
-      rows.push(`${call.label} ${style("· " + call.status)}`)
+      if (call.tool.status === "failed") failures++
     }
     this.summary = [...counts].map(([name, n]) => {
       const suffix = n === 1 ? "" : name.endsWith("ch") ? "es" : "s"
       return `${n} ${name}${suffix}`
     }).join(", ")
     if (failures) this.summary += color.red(` · ${failures} failed`)
-    this.details.setText(rows.join("\n"))
   }
 
   toggle() {
@@ -56,9 +143,13 @@ export class ToolGroup {
   }
 
   handleMouse(event: TuiMouseEvent) {
-    if (event.y !== 1) return
-    this.toggle()
-    return { handled: true }
+    if (event.y === 1) {
+      this.toggle()
+      return { handled: true }
+    }
+    if (this.expanded) {
+      return this.details.handleMouse({ ...event, y: event.y - 2, height: event.height - 2 })
+    }
   }
 
   invalidate() {
