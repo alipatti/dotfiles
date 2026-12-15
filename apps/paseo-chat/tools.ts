@@ -1,7 +1,7 @@
 import { Container, stripTerminalSequences, Text, truncateToWidth, type TuiMouseEvent } from "@earendil-works/pi-tui"
 import type { PaseoAgentTimelineEvent } from "@getpaseo/client"
 import { color } from "./style.ts"
-import type { Subagent } from "./subagents.ts"
+import { initialPrompt, type Subagent } from "./subagents.ts"
 
 type Timeline = Extract<PaseoAgentTimelineEvent["event"], { type: "timeline" }>
 export type Tool = Extract<Timeline["item"], { type: "tool_call" }>
@@ -57,10 +57,16 @@ function output(detail: Tool["detail"]) {
   }
 }
 
-function body(tool: Row) {
+function body(tool: Row, prompt?: string | null) {
   if (tool.type === "child") {
     const description = tool.description?.toLowerCase() === tool.name.toLowerCase() ? "" : tool.description
-    return new Text(stripTerminalSequences([description, tool.callId].filter(Boolean).join("\n")), 6, 0)
+    let text
+    if (prompt === undefined) text = color.dim("Loading prompt…")
+    else if (prompt) text = color.dim("Prompt") + "\n" + stripTerminalSequences(prompt)
+    else if (description) text = color.dim("Description") + "\n" + stripTerminalSequences(description)
+    else if (prompt === null) text = color.dim("Could not load prompt. Reopen to retry.")
+    else text = color.dim("Paseo did not include the prompt")
+    return new Text(text + "\n" + color.dim(stripTerminalSequences(tool.callId)), 6, 0)
   }
   const parts = output(tool.detail)
   if (tool.status === "failed") {
@@ -84,6 +90,26 @@ class ToolRow {
   private content?: Text
   private expanded = false
   private full = false
+  private prompt?: string | null
+  private loading = false
+  private requestRender: () => void
+
+  constructor(requestRender: () => void) {
+    this.requestRender = requestRender
+  }
+
+  private async loadPrompt() {
+    if (this.tool.type !== "child" || this.loading || this.prompt) return
+    this.loading = true
+    try {
+      this.prompt = await initialPrompt(this.tool) ?? ""
+    } catch {
+      this.prompt = null
+    }
+    this.loading = false
+    this.content = undefined
+    this.requestRender()
+  }
 
   update(tool: Row) {
     this.tool = tool
@@ -93,6 +119,7 @@ class ToolRow {
     const style = tool.status === "failed" ? color.red : color.dim
     const elapsed = tool.type === "child" && tool.status !== "running" ? " · " + duration(tool) : ""
     this.header.setText(`${stripTerminalSequences(label)} ${style("· " + tool.status + elapsed)}`)
+    if (this.expanded && tool.status !== "running") void this.loadPrompt()
   }
 
   render(width: number) {
@@ -100,7 +127,7 @@ class ToolRow {
     const lines = ["  " + arrow + first.slice(4), ...rest]
     if (!this.expanded) return lines
 
-    this.content ??= body(this.tool)
+    this.content ??= body(this.tool, this.prompt)
     const output = this.content.render(width)
     if (output.length <= previewLines) return lines.concat(output)
 
@@ -113,6 +140,7 @@ class ToolRow {
     if (y < this.header.render(width).length) {
       this.expanded = !this.expanded
       this.full = false
+      if (this.expanded) void this.loadPrompt()
     } else if (y === height - 1 && this.content && this.content.render(width).length > previewLines) {
       this.full = !this.full
     } else {
@@ -132,11 +160,16 @@ export class ToolGroup {
   private expanded = false
   private details = new Container()
   private summary = ""
+  private requestRender: () => void
+
+  constructor(requestRender: () => void) {
+    this.requestRender = requestRender
+  }
 
   update(tool: Row) {
     let row = this.calls.get(tool.callId)
     if (!row) {
-      row = new ToolRow()
+      row = new ToolRow(this.requestRender)
       this.calls.set(tool.callId, row)
       this.details.addChild(row)
     }

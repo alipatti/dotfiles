@@ -6,6 +6,7 @@ type ProviderAgent = Awaited<ReturnType<typeof daemon.listProviderSubagents>>["s
 export type Subagent = {
   type: "child"
   callId: string
+  providerParentId?: string
   name: string
   model?: string | null
   subtitle?: string | null
@@ -19,12 +20,26 @@ export function providerChild(child: ProviderAgent): Subagent {
   return {
     type: "child",
     callId: child.id,
+    providerParentId: child.parentAgentId,
     name: child.title || child.description || child.id,
     subtitle: child.subtitle,
     description: child.description,
     status: child.status,
     createdAt: child.createdAt,
     updatedAt: child.updatedAt,
+  }
+}
+
+export async function initialPrompt(child: Subagent) {
+  const options = { direction: "after", limit: 8 } as const
+  const rows = child.providerParentId
+    ? (await daemon.fetchProviderSubagentTimeline(child.providerParentId, child.callId, options)).rows
+    : (await daemon.fetchAgentTimeline(child.callId, options)).entries
+
+  // a follow-up after the child's first response isn't its launch prompt.
+  for (const { item } of rows) {
+    if (item.type === "user_message") return item.text
+    if (item.type !== "notification") break
   }
 }
 

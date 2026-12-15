@@ -174,12 +174,35 @@ test("send multiline prompts to one agent and interrupt a follow-up", async t =>
   press("\x0f")
   assert.match(output(), /Cedar · Opus · completed · 17.6s/)
   assert.doesNotMatch(output(), /Sub-agent/)
+  const providerTimeline = t.mock.method(daemon, "fetchProviderSubagentTimeline", async (parent, id) => {
+    assert.equal(parent, "test")
+    return { rows: id === "Cedar"
+      ? [{ item: { type: "user_message", text: "Wait ten seconds.\nThen reply." } }]
+      : [{ item: { type: "assistant_message", text: "Ready" } },
+         { item: { type: "user_message", text: "Later follow-up" } }] }
+  })
+  click("Cedar · Opus")
+  await setImmediate()
+  assert.match(output(), /Prompt\s+Wait ten seconds\.\s+Then reply\./)
+  click("Cedar · Opus")
+  click("Cedar · Opus")
+  assert.equal(providerTimeline.mock.callCount(), 1)
+  click("Juniper · Opus")
+  await setImmediate()
+  assert.match(output(), /Paseo did not include the prompt/)
+  assert.doesNotMatch(output(), /Later follow-up/)
   const agent = {
     id: "pine", title: "Pine", model: "Sonnet", status: "running",
     createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
   }
   managedUpdate({ type: "agent_update", payload: { kind: "upsert", agent } })
   assert.match(panel(), /Pine · Sonnet/)
+  t.mock.method(daemon, "fetchAgentTimeline", async id => ({
+    entries: [{ item: { type: "user_message", text: `Task for ${id}` } }],
+  }))
+  click("Pine · Sonnet")
+  await setImmediate()
+  assert.match(output(), /Task for pine/)
   managedUpdate({ type: "agent_update", payload: { kind: "remove", agentId: "pine" } })
   assert.doesNotMatch(panel(), /Pine/)
   press("\x1b")
@@ -203,7 +226,7 @@ test("show only the subagent information that Paseo supplies", () => {
 })
 
 test("keep a tool open as output arrives and expand a long preview", () => {
-  const group = new ToolGroup()
+  const group = new ToolGroup(() => {})
   const tool = { callId: "1", name: "Read", status: "running", detail: { type: "read", filePath: "notes" } }
   group.update(tool)
   group.toggle()

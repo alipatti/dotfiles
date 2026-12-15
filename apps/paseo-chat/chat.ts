@@ -26,7 +26,7 @@ function updateTool(tool: Tool | Subagent) {
     if (last instanceof ToolGroup) {
       group = last
     } else {
-      group = new ToolGroup()
+      group = new ToolGroup(() => ui.requestRender())
       transcript.addChild(group)
       latestTools = group
     }
