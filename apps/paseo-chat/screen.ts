@@ -10,6 +10,7 @@ export class ChatScreen extends TuiMainScreen {
   readonly activity = new Container()
   wantsMouse?: () => boolean
   private tracking = false
+  private lineCount = 0
   private click?: { x: number, y: number, row: number }
   private scrolling?: NodeJS.Timeout
 
@@ -17,8 +18,24 @@ export class ChatScreen extends TuiMainScreen {
     this.terminal.write(beam)
   }
 
+  protected override doRender() {
+    const before = this.lineCount
+    super.doRender()
+    if (this.lineCount >= before) return
+
+    // kitty can pull scrollback into the rows freed by a collapsed panel.
+    // unscroll moves the text but leaves the cursor at its screen position.
+    const state = this.captureRenderState()
+    const top = Math.max(0, this.lineCount - this.terminal.rows)
+    const rows = state.previousViewportTop - top
+    if (rows <= 0) return
+    this.terminal.write(`\x1b[${rows}+T\x1b[${rows}B`)
+    this.restoreRenderState({ ...state, previousViewportTop: top })
+  }
+
   override render(width: number) {
     const lines = super.render(width)
+    this.lineCount = lines.length
     const visible = !this.scrolling && (this.activity.children.length > 0 || this.wantsMouse?.() ||
       lines.slice(-this.terminal.rows).some(isToolHeader))
     if (visible !== this.tracking) {

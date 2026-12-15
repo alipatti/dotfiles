@@ -1,12 +1,35 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import { setImmediate } from "node:timers/promises"
-import { setKittyProtocolActive, stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui"
+import { CURSOR_MARKER, ProcessTerminal, setKittyProtocolActive, stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui"
 import { api, daemon } from "./daemon.ts"
 import { Permission } from "./permissions.ts"
+import { ChatScreen } from "./screen.ts"
 import { providerChild } from "./subagents.ts"
 import { agentLabel, ToolGroup } from "./tools.ts"
 import { activity, editor, status, transcript, ui } from "./ui.ts"
+
+test("pull scrollback into the gap after a panel shrinks in kitty", t => {
+  const terminal = new ProcessTerminal()
+  Object.defineProperties(terminal, { rows: { value: 8 }, columns: { value: 40 } })
+  for (const name of ["start", "stop", "hideCursor", "showCursor"]) t.mock.method(terminal, name, () => {})
+  const writes = t.mock.method(terminal, "write", () => {})
+  const screen = new ChatScreen(terminal, true)
+  const lines = Array.from({ length: 12 }, (_, i) => String(i))
+  screen.addChild({ render: () => [...lines, CURSOR_MARKER + "prompt", "footer"] })
+  screen.start()
+  t.after(() => screen.stop())
+  screen.renderNow()
+  lines.splice(-3)
+  screen.renderNow()
+  assert.equal(writes.mock.calls.at(-1).arguments[0], "\x1b[3+T\x1b[3B")
+  assert.equal(screen.captureRenderState().previousViewportTop, 3)
+  lines.push("more")
+  screen.renderNow()
+  const state = screen.captureRenderState()
+  assert.equal(state.hardwareCursorRow - state.previousViewportTop, 6)
+  assert.ok(!writes.mock.calls.some(call => call.arguments[0].includes("\x1b[3J")))
+})
 
 test("send multiline prompts to one agent and interrupt a follow-up", async t => {
   let press, receive, providerUpdate, managedUpdate, usageUpdate, agentUpdate
