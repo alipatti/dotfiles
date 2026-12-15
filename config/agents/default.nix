@@ -180,7 +180,7 @@ in
   programs.codex = {
     enable = true;
     settings = {
-      model = "gpt-6-astra";
+      model = "gpt-6.3-astra";
       model_reasoning_effort = "medium";
       service_tier = "default";
       features.js_repl = false;
