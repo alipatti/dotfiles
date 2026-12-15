@@ -1,14 +1,15 @@
 #!/usr/bin/env node
-import { isKeyRelease, Loader, matchesKey } from "@earendil-works/pi-tui"
+import { isKeyRelease, matchesKey } from "@earendil-works/pi-tui"
 import type { PaseoAgentHandle, PaseoAgentTimelineEvent } from "@getpaseo/client"
 import { keys, provider } from "./config.ts"
 import { api, daemon } from "./daemon.ts"
 import { color } from "./style.ts"
+import { watchSubagents, type Subagent } from "./subagents.ts"
 import { ToolGroup, type Tool } from "./tools.ts"
-import { activity, completed, editor, message, refreshStatus, reply, transcript, ui, userMessage } from "./ui.ts"
+import { activity, completed, editor, message, refreshStatus, reply, Spinner, transcript, ui, userMessage } from "./ui.ts"
 
 let agent: PaseoAgentHandle | undefined
-let spinner: Loader | undefined
+let spinner: Spinner | undefined
 let append: ReturnType<typeof reply> | undefined
 let interrupted = false
 let context: number | undefined
@@ -16,9 +17,12 @@ let model = provider.split("/")[1]
 let started = 0
 let latestTools: ToolGroup | undefined
 const groups = new Map<string, ToolGroup>()
+const childGroups = new Map<string, ToolGroup>()
+const running = new Map<string, Subagent>()
 
-function updateTool(tool: Tool) {
-  let group = groups.get(tool.callId)
+function updateTool(tool: Tool | Subagent) {
+  const index = tool.type === "child" ? childGroups : groups
+  let group = index.get(tool.callId)
   if (!group) {
     const last = transcript.children.at(-1)
     if (last instanceof ToolGroup) {
@@ -28,11 +32,15 @@ function updateTool(tool: Tool) {
       transcript.addChild(group)
       latestTools = group
     }
-    groups.set(tool.callId, group)
+    index.set(tool.callId, group)
     append = undefined
   }
   group.update(tool)
-  spinner?.setMessage(tool.status === "running" ? tool.name : "Thinking…")
+  if (tool.type === "child") {
+    spinner?.showAgents([...running.values()])
+  } else {
+    spinner?.setMessage(tool.status === "running" ? tool.name : "Thinking…")
+  }
   ui.requestRender()
 }
 
@@ -65,7 +73,9 @@ function receive({ event }: PaseoAgentTimelineEvent) {
           append(text)
         }
       } else if (item.type === "tool_call") {
-        updateTool(item)
+        // codex also labels wait and control calls as sub_agent. count real
+        // children from the provider feed and keep failed actions visible.
+        if (item.detail.type !== "sub_agent" || item.status === "failed") updateTool(item)
       }
       break
     }
@@ -100,12 +110,16 @@ async function send(text: string) {
   interrupted = false
   started = performance.now()
   userMessage(text)
-  spinner = new Loader(ui, color.yellow, color.dim, "Thinking…")
+  spinner = new Spinner()
+  spinner.showAgents([...running.values()])
   activity.addChild(spinner)
 
   if (!agent) {
     const created = await api.agents.create({ config: { provider }, cwd: process.cwd() })
-    await created.timeline.subscribe(receive).ready
+    await Promise.all([
+      created.timeline.subscribe(receive).ready,
+      watchSubagents(created.id, running, updateTool),
+    ])
     agent = created
     model = agent.runtimeInfo?.model ?? model
   }

@@ -1,9 +1,20 @@
 import { Container, stripTerminalSequences, Text, truncateToWidth, type TuiMouseEvent } from "@earendil-works/pi-tui"
 import type { PaseoAgentTimelineEvent } from "@getpaseo/client"
 import { color } from "./style.ts"
+import type { Subagent } from "./subagents.ts"
 
 type Timeline = Extract<PaseoAgentTimelineEvent["event"], { type: "timeline" }>
 export type Tool = Extract<Timeline["item"], { type: "tool_call" }>
+type Row = Tool | Subagent
+
+export function agentLabel(child: Subagent) {
+  return [child.name, child.model].filter(Boolean).join(" · ")
+}
+
+function duration(child: Subagent) {
+  const seconds = (Date.parse(child.updatedAt) - Date.parse(child.createdAt)) / 1000
+  return seconds < 60 ? `${seconds.toFixed(1)}s` : `${Math.floor(seconds / 60)}m ${Math.floor(seconds % 60)}s`
+}
 
 function describe({ name, detail }: Tool): [string, string] {
   switch (detail.type) {
@@ -13,7 +24,7 @@ function describe({ name, detail }: Tool): [string, string] {
     case "write": return ["write", `${name} ${detail.filePath}`]
     case "search": return ["search", `${name} ${detail.query}`]
     case "fetch": return ["fetch", detail.url]
-    case "sub_agent": return ["agent", detail.description ?? name]
+    case "sub_agent": return ["agent action", detail.description ?? name]
     case "plain_text": return [name, detail.label ?? name]
     default: return [name, name]
   }
@@ -46,7 +57,11 @@ function output(detail: Tool["detail"]) {
   }
 }
 
-function body(tool: Tool) {
+function body(tool: Row) {
+  if (tool.type === "child") {
+    const description = tool.description?.toLowerCase() === tool.name.toLowerCase() ? "" : tool.description
+    return new Text(stripTerminalSequences([description, tool.callId].filter(Boolean).join("\n")), 6, 0)
+  }
   const parts = output(tool.detail)
   if (tool.status === "failed") {
     parts.push(typeof tool.error === "string" ? tool.error : JSON.stringify(tool.error, null, 2))
@@ -63,20 +78,21 @@ export function isToolHeader(line: string) {
 }
 
 class ToolRow {
-  tool!: Tool
+  tool!: Row
   name = ""
   private header = new Text("", 4, 0)
   private content?: Text
   private expanded = false
   private full = false
 
-  update(tool: Tool) {
+  update(tool: Row) {
     this.tool = tool
     this.content = undefined
-    const [name, label] = describe(tool)
+    const [name, label] = tool.type === "child" ? ["agent", agentLabel(tool)] : describe(tool)
     this.name = name
     const style = tool.status === "failed" ? color.red : color.dim
-    this.header.setText(`${stripTerminalSequences(label)} ${style("· " + tool.status)}`)
+    const elapsed = tool.type === "child" && tool.status !== "running" ? " · " + duration(tool) : ""
+    this.header.setText(`${stripTerminalSequences(label)} ${style("· " + tool.status + elapsed)}`)
   }
 
   render(width: number) {
@@ -117,7 +133,7 @@ export class ToolGroup {
   private details = new Container()
   private summary = ""
 
-  update(tool: Tool) {
+  update(tool: Row) {
     let row = this.calls.get(tool.callId)
     if (!row) {
       row = new ToolRow()

@@ -4,10 +4,18 @@ import { setImmediate } from "node:timers/promises"
 import { setKittyProtocolActive, stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui"
 import { api, daemon } from "./daemon.ts"
 import { ToolGroup } from "./tools.ts"
-import { editor, transcript, ui } from "./ui.ts"
+import { activity, editor, transcript, ui } from "./ui.ts"
 
 test("send multiline prompts to one agent and interrupt a follow-up", async t => {
-  let press, receive
+  let press, receive, providerUpdate, managedUpdate
+  t.mock.method(api, "observeEvents", () => ({
+    subscribe({ update }) { providerUpdate = update },
+    ready: Promise.resolve(),
+  }))
+  t.mock.method(daemon, "observeAgents", () => ({
+    subscribe({ update }) { managedUpdate = update },
+    ready: Promise.resolve(),
+  }))
   const sent = []
   const create = t.mock.method(api.agents, "create", async () => ({
     id: "test",
@@ -102,6 +110,49 @@ test("send multiline prompts to one agent and interrupt a follow-up", async t =>
   press("\x1b[13;5u")
   assert.deepEqual(sent, ["a\nb", "c"])
   assert.equal(create.mock.callCount(), 1)
+
+  const panel = () => stripTerminalSequences(activity.render(80).join("\n"))
+  function child(title, status, parentAgentId = "test") {
+    const subagent = {
+      id: title, title, status, parentAgentId, provider: "claude", subtitle: "Opus",
+      createdAt: "2026-12-15T18:46:40.797Z", updatedAt: "2026-12-15T18:46:58.397Z",
+    }
+    providerUpdate({ type: "agent.provider_subagents.update", payload: { kind: "upsert", subagent } })
+  }
+  for (const callId of ["spawn1", "spawn2", "wait1", "wait2"]) {
+    const item = { type: "tool_call", name: "Sub-agent", callId, status: "completed", detail: { type: "sub_agent" } }
+    receive({ event: { type: "timeline", item } })
+  }
+  child("Cedar", "running")
+  child("Juniper", "running")
+  child("Elsewhere", "running", "other")
+  assert.match(output(), /› 2 agents/)
+  assert.match(panel(), /2 subagents running/)
+  assert.doesNotMatch(panel(), /Cedar/)
+  ui.renderNow()
+  const { hardwareCursorRow, previousLines } = ui.captureRenderState()
+  const spinner = previousLines.findIndex(line => line.includes("2 subagents running"))
+  press(`\x1b[<0;2;${spinner + 1}m`)
+  press(`\x1b[${hardwareCursorRow + 1};3R`)
+  assert.match(panel(), /Cedar · Opus/)
+  assert.match(panel(), /Juniper/)
+  assert.doesNotMatch(panel(), /Elsewhere/)
+  child("Cedar", "completed")
+  assert.doesNotMatch(panel(), /Cedar/)
+  assert.match(panel(), /1 subagent running/)
+  child("Juniper", "completed")
+  assert.match(panel(), /No running subagents/)
+  press("\x0f")
+  assert.match(output(), /Cedar · Opus · completed · 17.6s/)
+  assert.doesNotMatch(output(), /Sub-agent/)
+  const agent = {
+    id: "pine", title: "Pine", model: "Sonnet", status: "running",
+    createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
+  }
+  managedUpdate({ type: "agent_update", payload: { kind: "upsert", agent } })
+  assert.match(panel(), /Pine · Sonnet/)
+  managedUpdate({ type: "agent_update", payload: { kind: "remove", agentId: "pine" } })
+  assert.doesNotMatch(panel(), /Pine/)
   press("\x1b")
   assert.equal(cancel.mock.callCount(), 0)
   press("\x03")

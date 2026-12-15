@@ -1,13 +1,16 @@
 import { execFile } from "node:child_process"
 import { fileURLToPath } from "node:url"
 import {
-  Container, Editor, KeybindingsManager, Markdown, ProcessTerminal,
+  Container, Editor, KeybindingsManager, Loader, Markdown, ProcessTerminal, stripTerminalSequences,
+  type TuiMouseEvent,
   setKeybindings, Text, TUI_KEYBINDINGS,
 } from "@earendil-works/pi-tui"
 import { highlight, supportsLanguage } from "cli-highlight"
 import { editorKeys, provider } from "./config.ts"
 import { ChatScreen } from "./screen.ts"
 import { color } from "./style.ts"
+import { agentLabel } from "./tools.ts"
+import type { Subagent } from "./subagents.ts"
 
 const prompt = color.whiteBright("❯ ")
 
@@ -23,7 +26,7 @@ setKeybindings(new KeybindingsManager(TUI_KEYBINDINGS, editorKeys))
 
 export const ui = new ChatScreen(new ProcessTerminal(), true)
 export const transcript = new Container()
-export const activity = new Container()
+export const activity = ui.activity
 export const editor = new Prompt(ui, {
   borderColor: color.gray,
   selectList: {
@@ -41,6 +44,42 @@ ui.addChild(activity)
 ui.addChild(editor)
 ui.addChild(status)
 ui.setFocus(editor)
+
+export class Spinner extends Loader {
+  private expanded = false
+  private panel = new Text("", 3, 0)
+  private task = "Thinking…"
+  private children: Subagent[] = []
+
+  constructor() {
+    super(ui, color.yellow, color.dim, "Thinking…")
+  }
+
+  showAgents(children: Subagent[]) {
+    this.children = children
+    this.panel.setText(children.length
+      ? children.map(child => color.white(stripTerminalSequences(agentLabel(child)))).join("\n")
+      : color.dim("No running subagents"))
+    this.setMessage(this.task)
+  }
+
+  override setMessage(task: string) {
+    this.task = task
+    const n = this.children.length
+    super.setMessage(n ? `${task} · ${n} subagent${n === 1 ? "" : "s"} running` : task)
+  }
+
+  handleMouse(event: TuiMouseEvent) {
+    if (event.y !== 1) return
+    this.expanded = !this.expanded
+    return { handled: true }
+  }
+
+  override render(width: number) {
+    const lines = super.render(width)
+    return this.expanded ? lines.concat(this.panel.render(width)) : lines
+  }
+}
 
 const script = fileURLToPath(new URL("../../config/agents/statusline.py", import.meta.url))
 
