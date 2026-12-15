@@ -66,7 +66,7 @@ export class Status extends Text {
 
   override render(width: number) {
     const limits = [...this.reports.values()].flatMap(usage).join(" | ")
-    const agent = [`󰚩 ${this.model}`, this.context].filter(Boolean).join(" | ")
+    const agent = [`󰚩 ${this.model}`, this.context].filter(Boolean).join(" ")
     const combined = [agent, limits].filter(Boolean).join(" | ")
     const info = visibleWidth(combined) <= width - 4 ? [combined] : [agent, limits]
     this.setText([this.prompt, ...info.map(line => color.dim(line))].filter(Boolean).join("\n"))
