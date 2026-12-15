@@ -3,7 +3,9 @@ import { isKeyRelease, Loader, matchesKey } from "@earendil-works/pi-tui"
 import type { PaseoAgentHandle, PaseoAgentTimelineEvent } from "@getpaseo/client"
 import { keys, provider } from "./config.ts"
 import { api, daemon } from "./daemon.ts"
-import { activity, color, editor, message, refreshStatus, reply, ui } from "./ui.ts"
+import { color } from "./style.ts"
+import { ToolGroup, type Tool } from "./tools.ts"
+import { activity, completed, editor, message, refreshStatus, reply, transcript, ui, userMessage } from "./ui.ts"
 
 let agent: PaseoAgentHandle | undefined
 let spinner: Loader | undefined
@@ -11,11 +13,34 @@ let append: ReturnType<typeof reply> | undefined
 let interrupted = false
 let context: number | undefined
 let model = provider.split("/")[1]
+let started = 0
+let latestTools: ToolGroup | undefined
+const groups = new Map<string, ToolGroup>()
+
+function updateTool(tool: Tool) {
+  let group = groups.get(tool.callId)
+  if (!group) {
+    const last = transcript.children.at(-1)
+    if (last instanceof ToolGroup) {
+      group = last
+    } else {
+      group = new ToolGroup()
+      transcript.addChild(group)
+      latestTools = group
+    }
+    groups.set(tool.callId, group)
+    append = undefined
+  }
+  group.update(tool)
+  spinner?.setMessage(tool.status === "running" ? tool.name : "Thinking…")
+  ui.requestRender()
+}
 
 function finish() {
   spinner?.stop()
   spinner = undefined
   append = undefined
+  groups.clear()
   activity.clear()
   editor.disableSubmit = false
   ui.requestRender()
@@ -32,17 +57,15 @@ function receive({ event }: PaseoAgentTimelineEvent) {
     case "timeline": {
       const item = event.item
       if (item.type === "assistant_message" && item.text) {
-        append ??= reply()
-        append(item.text)
-      } else if (item.type === "tool_call") {
-        append = undefined
-        if (item.status === "running") {
-          spinner?.setMessage(item.name)
-        } else {
-          const style = item.status === "failed" ? color.red : color.dim
-          message(style(`  ↳ ${item.name} · ${item.status}`))
-          spinner?.setMessage("Thinking…")
+        // paseo prefixes a new codex message with a markdown rule.
+        const text = item.text.replace(/^\n\n---\n\n/, "")
+        if (text !== item.text) append = undefined
+        if (text) {
+          append ??= reply()
+          append(text)
         }
+      } else if (item.type === "tool_call") {
+        updateTool(item)
       }
       break
     }
@@ -60,6 +83,7 @@ function receive({ event }: PaseoAgentTimelineEvent) {
       const used = event.usage?.contextWindowUsedTokens
       const max = event.usage?.contextWindowMaxTokens
       if (used != null && max) context = 100 * used / max
+      completed(started)
       finish()
       break
     }
@@ -74,7 +98,8 @@ async function send(text: string) {
   editor.addToHistory(text)
   editor.disableSubmit = true
   interrupted = false
-  message(color.cyan.bold("❯ ") + text)
+  started = performance.now()
+  userMessage(text)
   spinner = new Loader(ui, color.yellow, color.dim, "Thinking…")
   activity.addChild(spinner)
 
@@ -101,7 +126,13 @@ function exit() {
 }
 
 ui.addInputListener(data => {
+  if (ui.handleClick(data)) return { consume: true }
   if (isKeyRelease(data)) return
+  if (matchesKey(data, keys.toggleTools)) {
+    latestTools?.toggle()
+    ui.requestRender()
+    return { consume: true }
+  }
   if (matchesKey(data, keys.interrupt)) {
     if (spinner) {
       interrupted = true

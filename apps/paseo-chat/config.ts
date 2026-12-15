@@ -5,6 +5,7 @@ export const provider = "codex/gpt-6.3-astra"
 export const keys = {
   interrupt: "ctrl+c",
   exit: "ctrl+d",
+  toggleTools: "ctrl+o",
 } satisfies Record<string, KeyId>
 
 export const editorKeys = {

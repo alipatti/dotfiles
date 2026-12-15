@@ -2,25 +2,26 @@ import { execFile } from "node:child_process"
 import { fileURLToPath } from "node:url"
 import {
   Container, Editor, KeybindingsManager, Markdown, ProcessTerminal,
-  setKeybindings, Text, TuiMainScreen, TUI_KEYBINDINGS,
+  setKeybindings, Text, TUI_KEYBINDINGS,
 } from "@earendil-works/pi-tui"
-import { Chalk } from "chalk"
 import { highlight, supportsLanguage } from "cli-highlight"
 import { editorKeys, provider } from "./config.ts"
+import { ChatScreen } from "./screen.ts"
+import { color } from "./style.ts"
 
-export const color = new Chalk({ level: 1 })
+const prompt = color.whiteBright("❯ ")
 
 class Prompt extends Editor {
   override render(width: number) {
     const lines = super.render(width)
-    lines[1] = color.cyan.bold("❯ ") + lines[1].slice(2)
+    lines[1] = prompt + lines[1].slice(2)
     return lines
   }
 }
 
 setKeybindings(new KeybindingsManager(TUI_KEYBINDINGS, editorKeys))
 
-export const ui = new TuiMainScreen(new ProcessTerminal())
+export const ui = new ChatScreen(new ProcessTerminal(), true)
 export const transcript = new Container()
 export const activity = new Container()
 export const editor = new Prompt(ui, {
@@ -34,7 +35,7 @@ export const editor = new Prompt(ui, {
   },
 }, { paddingX: 2 })
 
-const status = new Text("", 1, 0)
+const status = new Text("", 2, 0)
 ui.addChild(transcript)
 ui.addChild(activity)
 ui.addChild(editor)
@@ -60,12 +61,34 @@ export function message(text: string) {
   ui.requestRender()
 }
 
+export function userMessage(text: string) {
+  const styled = text.replace(/(?<!`)`([^`\n]+)`(?!`)/g, (_, code) => color.blue(code))
+  const block = new Text(styled, 2, 0)
+  transcript.addChild({
+    invalidate: () => block.invalidate(),
+    render(width) {
+      const lines = block.render(width).map((line, index) =>
+        color.bgGray(index === 0 ? prompt + line.slice(2) : line)
+      )
+      return ["", ...lines]
+    },
+  })
+  ui.requestRender()
+}
+
+export function completed(start: number) {
+  const seconds = Math.round((performance.now() - start) / 1000)
+  const duration = seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`
+  const time = new Date().toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })
+  message(color.dim(`✻ Worked for ${duration} · done ${time}`))
+}
+
 export function reply() {
   const block = new Markdown("", 2, 0, {
     heading: color.bold.cyan,
     link: color.underline,
     linkUrl: color.cyan,
-    code: color.yellow,
+    code: color.blue,
     codeBlock: color.green,
     codeBlockBorder: color.gray,
     highlightCode(code, language) {
@@ -84,8 +107,9 @@ export function reply() {
   transcript.addChild({
     invalidate: () => block.invalidate(),
     render(width) {
-      const [first = "", ...rest] = block.render(width)
-      return ["", color.green("● ") + first.slice(2), ...rest]
+      const [first, ...rest] = block.render(width)
+      if (!first) return []
+      return ["", color.whiteBright("● ") + first.slice(2), ...rest]
     },
   })
   let text = ""
