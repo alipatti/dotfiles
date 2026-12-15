@@ -26,21 +26,26 @@ setKeybindings(new KeybindingsManager(TUI_KEYBINDINGS, editorKeys))
 export const ui = new ChatScreen(new ProcessTerminal(), true)
 export const transcript = new Container()
 export const activity = ui.activity
-export const editor = new Prompt(ui, {
-  borderColor: color.gray,
-  selectList: {
-    selectedPrefix: color.cyan,
-    selectedText: color.bold,
-    description: color.dim,
-    scrollInfo: color.dim,
-    noMatch: color.dim,
-  },
-}, { paddingX: 2 })
+export const selectTheme = {
+  selectedPrefix: color.cyan,
+  selectedText: color.bold,
+  description: color.dim,
+  scrollInfo: color.dim,
+  noMatch: color.dim,
+}
+
+export function createPrompt() {
+  return new Prompt(ui, { borderColor: color.gray, selectList: selectTheme }, { paddingX: 2 })
+}
+
+export const editor = createPrompt()
+export const composer = new Container()
+composer.addChild(editor)
 
 export const status = new Status(ui)
 ui.addChild(transcript)
 ui.addChild(activity)
-ui.addChild(editor)
+ui.addChild(composer)
 ui.addChild(status)
 ui.setFocus(editor)
 

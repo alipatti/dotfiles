@@ -218,6 +218,56 @@ test("send multiline prompts to one agent and interrupt a follow-up", async t =>
   receive({ agentId: "test", event: { type: "turn_started" } })
   assert.match(panel(), /Thinking/)
 
+  press("z")
+  const input = { questions: [
+    { header: "Color", question: "Pick one", options: [{ label: "Red" }, { label: "Blue" }], isOther: true },
+    { header: "Files", question: "Pick several", options: [{ label: "One" }, { label: "Two" }], multiSelect: true, allowOther: true },
+    { header: "Notes", question: "Describe it", options: [], placeholder: "Type notes" },
+  ] }
+  request("questions", { kind: "question", name: "request_user_input", mcp: undefined, input })
+  const advance = () => press("\x1b[13;5u")
+  assert.match(panel(), /1\/3 · Color\s+Pick one/)
+  advance()
+  assert.match(panel(), /Choose an option/)
+  press("\x1b[B")
+  press(" ")
+  assert.match(panel(), /● Blue/)
+  advance()
+  assert.match(panel(), /2\/3 · Files/)
+  press("\x1b[Z")
+  assert.match(panel(), /● Blue/)
+  advance()
+  ui.renderNow()
+  const list = ui.captureRenderState()
+  const one = list.previousLines.findIndex(line => line.includes("[ ] One"))
+  assert.ok(one >= 0)
+  press(`\x1b[<0;6;${one + 1}m`)
+  press(`\x1b[${list.hardwareCursorRow + 1};3R`)
+  assert.match(panel(), /\[x\] One/)
+  press("\x1b[B")
+  press(" ")
+  press("\t")
+  press("3")
+  advance()
+  assert.match(panel(), /3\/3 · Notes\s+Describe it\s+Type notes/)
+  press("a")
+  press("\r")
+  press("b")
+  ui.renderNow()
+  const notes = ui.captureRenderState()
+  const submit = notes.previousLines.findIndex(line => line.includes("Submit"))
+  assert.ok(submit > notes.hardwareCursorRow)
+  const submitColumn = stripTerminalSequences(notes.previousLines[submit]).indexOf("Submit")
+  press(`\x1b[<0;${submitColumn + 1};${submit + 1}m`)
+  press(`\x1b[${notes.hardwareCursorRow + 1};3R`)
+  await setImmediate()
+  assert.deepEqual(decisions.mock.calls.at(-1).arguments, ["test", "questions", {
+    behavior: "allow", updatedInput: { ...input, answers: { Color: "Blue", Files: "One, Two, 3", Notes: "a\nb" } },
+  }])
+  assert.equal(editor.getText(), "z")
+  editor.setText("")
+  assert.match(panel(), /Thinking/)
+
   function child(title, status, parentAgentId = "test") {
     const subagent = {
       id: title, title, status, parentAgentId, provider: "claude", subtitle: "Opus",
@@ -310,13 +360,45 @@ test("preserve provider choices and use the one-time action for approval", () =>
   assert.ok(lines.every(line => visibleWidth(line) <= 18))
   assert.match(stripTerminalSequences(panel.render(100).join("\n")), /Allow once \[ctrl\+y\]/)
   panel.handleKey("\x19")
-  assert.deepEqual(sent, [actions[1]])
+  assert.deepEqual(sent, [{ behavior: "allow", selectedActionId: "once" }])
 })
 
-test("leave structured questions for Paseo", () => {
+test("leave unrecognized question formats for Paseo", () => {
   const question = new Permission({ name: "Choose", kind: "question" }, assert.fail, () => {})
   assert.match(question.render(80).join("\n"), /Open Paseo to answer/)
   assert.equal(question.handleKey("\x19"), false)
+})
+
+test("replace a single selection with a custom answer and keep it for retry", async () => {
+  const input = { questions: [
+    { header: "Provider", question: "Pick one", options: [{ label: "Claude" }], allowOther: true },
+  ] }
+  const sent = []
+  const panel = new Permission({ kind: "question", name: "AskUserQuestion", input }, async response => {
+    sent.push(response)
+    if (sent.length === 1) throw new Error("Try again")
+  }, () => {})
+  panel.handleKey(" ")
+  panel.handleKey("\t")
+  for (const key of "Gemini") panel.handleKey(key)
+  panel.handleKey("\x1b[13;5u")
+  await setImmediate()
+  assert.match(panel.render(60).join("\n"), /Try again/)
+  panel.handleKey("\x1b[13;5u")
+  const expected = { behavior: "allow", updatedInput: { ...input, answers: { Provider: "Gemini" } } }
+  assert.deepEqual(sent, [expected, expected])
+})
+
+test("dismiss required questions and submit an empty answer for optional text", () => {
+  for (const allowEmpty of [false, true]) {
+    const input = { questions: [{ header: "Note", question: "Comment?", options: [], allowEmpty }] }
+    const sent = []
+    const panel = new Permission({ kind: "question", name: "Question", input }, async response => sent.push(response), () => {})
+    panel.handleKey("\x0e")
+    assert.deepEqual(sent, [allowEmpty
+      ? { behavior: "allow", updatedInput: { ...input, answers: { Note: "" } } }
+      : { behavior: "deny", message: "Dismissed by user" }])
+  }
 })
 
 test("show only the subagent information that Paseo supplies", () => {

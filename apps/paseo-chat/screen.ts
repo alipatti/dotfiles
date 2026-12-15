@@ -55,7 +55,7 @@ export class ChatScreen extends TuiMainScreen {
     this.click = undefined
     const result = this.handleMouse({
       type: "click", button: "left", x, y: y + row - Number(cursor[1]) + 1,
-      screenX: x, screenY: y, width: this.terminal.columns, height: row + 1,
+      screenX: x, screenY: y, width: this.terminal.columns, height: this.captureRenderState().previousLines.length,
       shift: false, alt: false, ctrl: false,
     })
     if (result?.handled) this.requestRender()

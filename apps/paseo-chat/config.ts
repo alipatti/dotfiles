@@ -8,6 +8,9 @@ export const keys = {
   toggleTools: "ctrl+o",
   approve: "ctrl+y",
   deny: "ctrl+n",
+  questionBack: "shift+tab",
+  questionEdit: "tab",
+  questionToggle: "space",
 } satisfies Record<string, KeyId>
 
 export const editorKeys = {

@@ -7,7 +7,7 @@ import { Permission } from "./permissions.ts"
 import { color } from "./style.ts"
 import { watchSubagents, type Subagent } from "./subagents.ts"
 import { ToolGroup, type Tool } from "./tools.ts"
-import { activity, completed, editor, message, reply, Spinner, status, transcript, ui, userMessage } from "./ui.ts"
+import { activity, completed, composer, editor, message, reply, Spinner, status, transcript, ui, userMessage } from "./ui.ts"
 
 let agent: PaseoAgentHandle | undefined
 let spinner: Spinner | undefined
@@ -23,6 +23,8 @@ const permissions = new Map<string, Permission>()
 function showActivity() {
   activity.clear()
   const next = permissions.values().next().value
+  composer.clear()
+  if (!next?.form) composer.addChild(editor)
   editor.disableSubmit = Boolean(spinner || next)
   if (next) {
     spinner?.stop()
@@ -112,13 +114,9 @@ function receive({ agentId, event }: PaseoAgentTimelineEvent) {
     case "permission_requested": {
       const { request } = event
       if (permissions.has(request.id) || interrupted) break
-      const panel = new Permission(request, async action => {
+      const panel = new Permission(request, async response => {
         if (permissions.get(request.id) !== panel) return
-        await daemon.respondToPermissionAndWait(agentId, request.id, {
-          behavior: action.behavior,
-          selectedActionId: action.id,
-          ...(action.behavior === "deny" && { message: "Denied by user" }),
-        })
+        await daemon.respondToPermissionAndWait(agentId, request.id, response)
         resolvePermission(request.id)
       }, () => ui.requestRender())
       permissions.set(request.id, panel)
@@ -190,7 +188,7 @@ ui.addInputListener(data => {
       permissions.clear()
       showActivity()
       if (agent) void daemon.cancelAgent(agent.id).catch(fail)
-    } else {
+    } else if (!permissions.size) {
       editor.setText("")
       ui.requestRender()
     }
