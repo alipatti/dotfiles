@@ -5,6 +5,7 @@ export const provider = "codex/gpt-6.3-astra"
 export const keys = {
   interrupt: "ctrl+c",
   exit: "ctrl+d",
+  pasteImage: "ctrl+v",
   toggleTools: "ctrl+o",
   approve: "ctrl+y",
   deny: "ctrl+n",

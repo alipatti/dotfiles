@@ -14,6 +14,10 @@ import type { Subagent } from "./subagents.ts"
 const prompt = color.whiteBright("❯ ")
 
 class Prompt extends Editor {
+  constructor() {
+    super(ui, { borderColor: color.gray, selectList: selectTheme }, { paddingX: 2 })
+  }
+
   // let enter fall through to newline. tab and clicks apply the highlighted path.
   protected override confirmAutocomplete() {
     return "none" as const
@@ -49,10 +53,70 @@ export const selectTheme = {
 }
 
 export function createPrompt() {
-  return new Prompt(ui, { borderColor: color.gray, selectList: selectTheme }, { paddingX: 2 })
+  return new Prompt()
 }
 
-export const editor = createPrompt()
+type Image = { bytes: Uint8Array, mimeType: string }
+// distinguish attachments from literal "[Image #1]" in typed or pasted text.
+const imageMarker = /\u2063(\[Image #\d+\])/g
+
+class ChatPrompt extends Prompt {
+  private images = new Map<string, Image>()
+
+  constructor() {
+    super()
+    // pi-tui uses this private hook for cursor movement, wrapping, and deletion.
+    // merge image markers into single segments alongside its large text pastes.
+    const segment = this["segment"].bind(this)
+    this["segment"] = (text: string, mode: string) => {
+      const parts = segment(text, mode)
+      if (!this.images.size || !text.includes("\u2063")) return parts
+      const markers = new Map<number, string>()
+      for (const match of text.matchAll(imageMarker)) {
+        if (this.images.has(match[0])) markers.set(match.index, match[0])
+      }
+      const merged = []
+      let end = 0
+      for (const part of parts) {
+        if (part.index < end) continue
+        const marker = markers.get(part.index)
+        if (marker) end = part.index + marker.length
+        merged.push(marker ? { ...part, segment: marker } : part)
+      }
+      return merged
+    }
+  }
+
+  override render(width: number) {
+    return super.render(width).map(line => line.replace(imageMarker, "$1"))
+  }
+
+  clearDraft() {
+    this.images.clear()
+    this.setText("")
+  }
+
+  insertImage(image: Image) {
+    const marker = `\u2063[Image #${this.images.size + 1}]`
+    this.images.set(marker, image)
+    this.insertTextAtCursor(marker)
+  }
+
+  takeImages(prompt: string) {
+    // keep deleted images available for undo until the draft is submitted.
+    const images: Image[] = []
+    const text = prompt.replace(imageMarker, (marker, label) => {
+      const image = this.images.get(marker)
+      if (!image) return label
+      images.push(image)
+      return ""
+    }).trim()
+    this.images.clear()
+    return { text, images, display: prompt.replace(imageMarker, "$1") }
+  }
+}
+
+export const editor = new ChatPrompt()
 const files = new FileMentions([], process.cwd(), "fd")
 editor.setAutocompleteProvider(files)
 editor.onChange = () => {

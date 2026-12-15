@@ -2,12 +2,13 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 import { setImmediate } from "node:timers/promises"
 import { CURSOR_MARKER, ProcessTerminal, setKittyProtocolActive, stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui"
+import { clipboard } from "./clipboard.ts"
 import { api, daemon } from "./daemon.ts"
 import { Permission } from "./permissions.ts"
 import { ChatScreen } from "./screen.ts"
 import { providerChild } from "./subagents.ts"
 import { agentLabel, ToolGroup } from "./tools.ts"
-import { activity, editor, status, transcript, ui } from "./ui.ts"
+import { activity, composer, editor, status, transcript, ui } from "./ui.ts"
 
 test("pull scrollback into the gap after a panel shrinks in kitty", t => {
   const terminal = new ProcessTerminal()
@@ -60,7 +61,7 @@ test("send multiline prompts to one agent and interrupt a follow-up", async t =>
     return { reports: [report] }
   })
   const sent = []
-  const create = t.mock.method(api.agents, "create", async () => ({
+  const create = t.mock.fn(async () => ({
     id: "test",
     timeline: {
       subscribe(handler) {
@@ -68,8 +69,9 @@ test("send multiline prompts to one agent and interrupt a follow-up", async t =>
         return { ready: Promise.resolve() }
       },
     },
-    send: async text => sent.push(text),
+    send: async (text, options) => sent.push(options ? { text, ...options } : text),
   }))
+  const createWorkspace = t.mock.method(api.workspaces, "create", async () => ({ agents: { create } }))
   t.mock.method(daemon, "connect", async () => {})
   const cancel = t.mock.method(daemon, "cancelAgent", async () => {})
   const close = t.mock.method(daemon, "close", async () => {})
@@ -88,10 +90,16 @@ test("send multiline prompts to one agent and interrupt a follow-up", async t =>
   press("a")
   press("\r")
   press("b")
+  assert.equal(createWorkspace.mock.callCount(), 0)
   assert.equal(create.mock.callCount(), 0)
   press("\x1b[13;5u")
   await setImmediate()
   assert.deepEqual(sent, ["a\nb"])
+  assert.deepEqual(createWorkspace.mock.calls[0].arguments[0], {
+    source: { kind: "directory", path: process.cwd() },
+    firstAgentContext: { prompt: "a\nb" },
+  })
+  assert.equal(create.mock.calls[0].arguments[0].prompt, undefined)
   const footer = () => stripTerminalSequences(status.render(120).join("\n"))
   assert.match(footer(), / 17%/)
   assert.doesNotMatch(footer(), /Other/)
@@ -178,6 +186,7 @@ test("send multiline prompts to one agent and interrupt a follow-up", async t =>
   assert.deepEqual(sent, ["a\nb", "c"])
   assert.equal(output().split("\n").filter(line => line === "─".repeat(80)).length, 1)
   assert.equal(create.mock.callCount(), 1)
+  assert.equal(createWorkspace.mock.callCount(), 1)
 
   const panel = () => stripTerminalSequences(activity.render(80).join("\n"))
   const decisions = t.mock.method(daemon, "respondToPermissionAndWait", async () => {})
@@ -415,9 +424,84 @@ test("send multiline prompts to one agent and interrupt a follow-up", async t =>
   assert.doesNotMatch(panel(), /Allow/)
   receive({ event: { type: "turn_canceled" } })
 
+  const image = { bytes: Buffer.from("image"), mimeType: "image/png" }
+  const uploaded = id => ({
+    type: "uploaded_file", id, fileName: "image.png", mimeType: "image/png", size: 5, path: "/uploads/" + id + "/image.png",
+  })
+  const upload = t.mock.method(daemon, "uploadFile", async ({ bytes }) => ({
+    file: uploaded(bytes.toString()), error: null,
+  }))
+  const read = t.mock.method(clipboard, "readImage", async () => image)
+  const paste = async () => {
+    press("\x1b[118;5u")
+    await setImmediate()
+  }
+  const draft = () => stripTerminalSequences(composer.render(80).join("\n"))
+  press("\x1b[200~what do you see \x1b[201~")
+  await paste()
+  assert.match(draft(), /❯ what do you see \[Image #1\]/)
+  assert.match(stripTerminalSequences(composer.render(25).join("\n")), /\n  .*\[Image #1\]/)
+  press("\x1b[D")
+  const other = { ...image, bytes: Buffer.from("other") }
+  read.mock.mockImplementationOnce(async () => other)
+  await paste()
+  assert.match(draft(), /what do you see \[Image #2\]\[Image #1\]/)
+  press("\x7f")
+  assert.match(draft(), /what do you see \[Image #1\]/)
+  press("\x1b[45;5u")
+  assert.match(draft(), /what do you see \[Image #2\]\[Image #1\]/)
+  press("\x1b[13;5u")
+  await setImmediate()
+  assert.deepEqual(upload.mock.calls.map(call => call.arguments[0]), [
+    { fileName: "image.png", ...other },
+    { fileName: "image.png", ...image },
+  ])
+  assert.deepEqual(sent.at(-1), {
+    text: "what do you see",
+    attachments: [{ ...uploaded("other"), role: "image" }, { ...uploaded("image"), role: "image" }],
+  })
+  assert.match(output(), /what do you see \[Image #2\]\[Image #1\]/)
+  assert.doesNotMatch(draft(), /Image #/)
+  receive({ event: { type: "turn_completed" } })
+
+  await paste()
+  assert.match(draft(), /❯ \[Image #1\]\s*\n/)
+  await paste()
+  press("\x7f")
+  assert.match(draft(), /❯ \[Image #1\]\s*\n/)
+  press("\x1b[13;5u")
+  await setImmediate()
+  assert.deepEqual(sent.at(-1), { text: "", attachments: [{ ...uploaded("image"), role: "image" }] })
+  receive({ event: { type: "turn_completed" } })
+
+  await paste()
+  press("\x1b[D")
+  press("\x1b[3~")
+  assert.equal(editor.getText(), "")
+  press("\x1b[200~literal [Image #1]\x1b[201~")
+  press("\x1b[13;5u")
+  assert.equal(sent.at(-1), "literal [Image #1]")
+  receive({ event: { type: "turn_completed" } })
+
+  await paste()
   press("d")
   press("\x03")
   assert.equal(editor.getText(), "")
+  assert.doesNotMatch(draft(), /Image #/)
+  upload.mock.mockImplementationOnce(async () => ({ file: null, error: "Upload denied" }))
+  await paste()
+  press("\x1b[13;5u")
+  await setImmediate()
+  assert.match(output(), /Upload denied/)
+  assert.equal(sent.at(-1), "literal [Image #1]")
+
+  read.mock.mockImplementation(async () => { throw new Error("Clipboard denied") })
+  press("e")
+  await paste()
+  assert.match(output(), /Clipboard denied/)
+  press("\x1b[13;5u")
+  assert.equal(sent.at(-1), "e")
+  receive({ event: { type: "turn_completed" } })
   press("\x04")
   assert.equal(close.mock.callCount(), 1)
   assert.ok(write.mock.calls.some(call => call.arguments[0].includes("\x1b[?1000l")))

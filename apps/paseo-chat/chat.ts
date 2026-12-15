@@ -1,6 +1,7 @@
 #!/usr/bin/env node
-import { isKeyRelease, matchesKey } from "@earendil-works/pi-tui"
+import { isKeyRelease, isKeyRepeat, matchesKey, stripTerminalSequences } from "@earendil-works/pi-tui"
 import type { PaseoAgentHandle, PaseoAgentTimelineEvent } from "@getpaseo/client"
+import { clipboard } from "./clipboard.ts"
 import { keys, provider } from "./config.ts"
 import { api, daemon } from "./daemon.ts"
 import { Permission } from "./permissions.ts"
@@ -19,6 +20,20 @@ const groups = new Map<string, ToolGroup>()
 const childGroups = new Map<string, ToolGroup>()
 const running = new Map<string, Subagent>()
 const permissions = new Map<string, Permission>()
+let pasting = false
+
+async function pasteImage() {
+  pasting = true
+  try {
+    editor.insertImage(await clipboard.readImage())
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error)
+    message(color.red(`Image paste failed: ${stripTerminalSequences(reason)}`))
+  } finally {
+    pasting = false
+    ui.requestRender()
+  }
+}
 
 function showActivity() {
   activity.clear()
@@ -142,14 +157,20 @@ function receive({ agentId, event }: PaseoAgentTimelineEvent) {
   }
 }
 
-async function send(text: string) {
-  if (!text) return
+async function send(prompt: string) {
+  const { text, images, display } = editor.takeImages(prompt)
+  if (!text && !images.length) return
   editor.addToHistory(text)
-  userMessage(text)
+  userMessage(display)
   startTurn()
 
   if (!agent) {
-    const created = await api.agents.create({ config: { provider }, cwd: process.cwd() })
+    // seed the sidebar title now, but wait for live subscriptions before sending.
+    const workspace = await api.workspaces.create({
+      source: { kind: "directory", path: process.cwd() },
+      firstAgentContext: { prompt: text || display },
+    })
+    const created = await workspace.agents.create({ config: { provider } })
     await Promise.all([
       created.timeline.subscribe(receive).ready,
       watchSubagents(created.id, running, updateTool),
@@ -157,12 +178,20 @@ async function send(text: string) {
     agent = created
     status.watch(agent.id)
   }
+  // paseo keeps uploaded images in the timeline for other clients.
+  const attachments = []
+  for (const image of images) {
+    if (interrupted) break
+    const { file, error } = await daemon.uploadFile({ fileName: "image.png", ...image })
+    if (!file || error) throw new Error(error || "Image upload failed")
+    attachments.push({ ...file, role: "image" as const })
+  }
   if (interrupted) {
     message(color.dim("Interrupted"))
     finish()
     return
   }
-  await agent.send(text)
+  await agent.send(text, attachments.length ? { attachments } : undefined)
 }
 
 editor.onSubmit = text => void send(text).catch(fail)
@@ -176,6 +205,7 @@ function exit() {
 }
 
 ui.addInputListener(data => {
+  if (pasting) return { consume: true }
   if (ui.handleClick(data)) return { consume: true }
   if (isKeyRelease(data)) return
   if (matchesKey(data, keys.toggleTools)) {
@@ -190,12 +220,16 @@ ui.addInputListener(data => {
       showActivity()
       if (agent) void daemon.cancelAgent(agent.id).catch(fail)
     } else if (!permissions.size) {
-      editor.setText("")
+      editor.clearDraft()
       ui.requestRender()
     }
     return { consume: true }
   }
   if (permissions.values().next().value?.handleKey(data)) return { consume: true }
+  if (matchesKey(data, keys.pasteImage)) {
+    if (!isKeyRepeat(data)) void pasteImage()
+    return { consume: true }
+  }
   if (matchesKey(data, keys.exit) && !editor.getText()) {
     exit()
     return { consume: true }
