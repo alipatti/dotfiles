@@ -6,6 +6,8 @@ export const keys = {
   interrupt: "ctrl+c",
   exit: "ctrl+d",
   toggleTools: "ctrl+o",
+  approve: "ctrl+y",
+  deny: "ctrl+n",
 } satisfies Record<string, KeyId>
 
 export const editorKeys = {

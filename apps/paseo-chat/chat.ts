@@ -3,6 +3,7 @@ import { isKeyRelease, matchesKey } from "@earendil-works/pi-tui"
 import type { PaseoAgentHandle, PaseoAgentTimelineEvent } from "@getpaseo/client"
 import { keys, provider } from "./config.ts"
 import { api, daemon } from "./daemon.ts"
+import { Permission } from "./permissions.ts"
 import { color } from "./style.ts"
 import { watchSubagents, type Subagent } from "./subagents.ts"
 import { ToolGroup, type Tool } from "./tools.ts"
@@ -17,6 +18,25 @@ let latestTools: ToolGroup | undefined
 const groups = new Map<string, ToolGroup>()
 const childGroups = new Map<string, ToolGroup>()
 const running = new Map<string, Subagent>()
+const permissions = new Map<string, Permission>()
+
+function showActivity() {
+  activity.clear()
+  const next = permissions.values().next().value
+  editor.disableSubmit = Boolean(spinner || next)
+  if (next) {
+    spinner?.stop()
+    activity.addChild(next)
+  } else if (spinner) {
+    spinner.start()
+    activity.addChild(spinner)
+  }
+  ui.requestRender()
+}
+
+function resolvePermission(id: string) {
+  if (permissions.delete(id)) showActivity()
+}
 
 function updateTool(tool: Tool | Subagent) {
   const index = tool.type === "child" ? childGroups : groups
@@ -42,14 +62,22 @@ function updateTool(tool: Tool | Subagent) {
   ui.requestRender()
 }
 
-function finish() {
+function startTurn() {
+  interrupted = false
+  started = performance.now()
+  spinner = new Spinner()
+  spinner.showAgents([...running.values()])
+  showActivity()
+}
+
+function finish(completedTurn = false) {
   spinner?.stop()
   spinner = undefined
   append = undefined
   groups.clear()
-  activity.clear()
-  editor.disableSubmit = false
-  ui.requestRender()
+  // codex requests plan approval immediately before completing the planning turn.
+  if (!completedTurn) permissions.clear()
+  showActivity()
   void status.refreshPrompt()
 }
 
@@ -58,8 +86,12 @@ function fail(error: unknown) {
   finish()
 }
 
-function receive({ event }: PaseoAgentTimelineEvent) {
+function receive({ agentId, event }: PaseoAgentTimelineEvent) {
   switch (event.type) {
+    case "turn_started":
+      // approving a plan can start a follow-up without a local submission.
+      if (!spinner) startTurn()
+      break
     case "timeline": {
       const item = event.item
       if (item.type === "assistant_message" && item.text) {
@@ -77,11 +109,24 @@ function receive({ event }: PaseoAgentTimelineEvent) {
       }
       break
     }
-    case "permission_requested":
-      spinner?.setMessage(`Open Paseo to respond · ${event.request.title ?? event.request.name}`)
+    case "permission_requested": {
+      const { request } = event
+      if (permissions.has(request.id) || interrupted) break
+      const panel = new Permission(request, async action => {
+        if (permissions.get(request.id) !== panel) return
+        await daemon.respondToPermissionAndWait(agentId, request.id, {
+          behavior: action.behavior,
+          selectedActionId: action.id,
+          ...(action.behavior === "deny" && { message: "Denied by user" }),
+        })
+        resolvePermission(request.id)
+      }, () => ui.requestRender())
+      permissions.set(request.id, panel)
+      showActivity()
       break
+    }
     case "permission_resolved":
-      spinner?.setMessage("Thinking…")
+      resolvePermission(event.requestId)
       break
     case "turn_canceled":
       message(color.dim("Interrupted"))
@@ -90,7 +135,7 @@ function receive({ event }: PaseoAgentTimelineEvent) {
     case "turn_completed": {
       if (event.usage) status.updateContext(event.usage)
       completed(started)
-      finish()
+      finish(true)
       break
     }
     case "turn_failed":
@@ -102,13 +147,8 @@ function receive({ event }: PaseoAgentTimelineEvent) {
 async function send(text: string) {
   if (!text) return
   editor.addToHistory(text)
-  editor.disableSubmit = true
-  interrupted = false
-  started = performance.now()
   userMessage(text)
-  spinner = new Spinner()
-  spinner.showAgents([...running.values()])
-  activity.addChild(spinner)
+  startTurn()
 
   if (!agent) {
     const created = await api.agents.create({ config: { provider }, cwd: process.cwd() })
@@ -147,6 +187,8 @@ ui.addInputListener(data => {
   if (matchesKey(data, keys.interrupt)) {
     if (spinner) {
       interrupted = true
+      permissions.clear()
+      showActivity()
       if (agent) void daemon.cancelAgent(agent.id).catch(fail)
     } else {
       editor.setText("")
@@ -154,6 +196,7 @@ ui.addInputListener(data => {
     }
     return { consume: true }
   }
+  if (permissions.values().next().value?.handleKey(data)) return { consume: true }
   if (matchesKey(data, keys.exit) && !editor.getText()) {
     exit()
     return { consume: true }

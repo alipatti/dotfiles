@@ -3,6 +3,7 @@ import { test } from "node:test"
 import { setImmediate } from "node:timers/promises"
 import { setKittyProtocolActive, stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui"
 import { api, daemon } from "./daemon.ts"
+import { Permission } from "./permissions.ts"
 import { providerChild } from "./subagents.ts"
 import { agentLabel, ToolGroup } from "./tools.ts"
 import { activity, editor, status, transcript, ui } from "./ui.ts"
@@ -150,6 +151,73 @@ test("send multiline prompts to one agent and interrupt a follow-up", async t =>
   assert.equal(create.mock.callCount(), 1)
 
   const panel = () => stripTerminalSequences(activity.render(80).join("\n"))
+  const decisions = t.mock.method(daemon, "respondToPermissionAndWait", async () => {})
+  function request(id, overrides = {}) {
+    const request = {
+      id, provider: "codex", name: "paseo.list_providers", kind: "tool",
+      title: "MCP approval: paseo", mcp: { server: "paseo", tool: "list_providers" },
+      description: 'Allow the paseo MCP server to run tool "list_providers"?',
+      input: { mode: "form", requestedSchema: { type: "object" }, url: null },
+      ...overrides,
+    }
+    receive({ agentId: "test", event: { type: "permission_requested", request } })
+  }
+  request("mcp")
+  request("command", { mcp: undefined, title: "Run command", description: "Inspect files", input: { command: "pwd" } })
+  assert.match(panel(), /paseo\.list_providers\s+Allow the paseo MCP server/)
+  assert.match(panel(), /Allow \[ctrl\+y\]\s+Deny \[ctrl\+n\]/)
+  assert.doesNotMatch(panel(), /requestedSchema|pwd/)
+  press("y")
+  assert.equal(editor.getText(), "y")
+  assert.equal(decisions.mock.callCount(), 0)
+  press("\x19")
+  press("\x0e")
+  assert.match(panel(), /Sending decision/)
+  assert.equal(decisions.mock.callCount(), 1)
+  assert.deepEqual(decisions.mock.calls[0].arguments, ["test", "mcp", { behavior: "allow", selectedActionId: "accept" }])
+  await setImmediate()
+  receive({ agentId: "test", event: { type: "permission_resolved", requestId: "mcp" } })
+  assert.match(panel(), /Run command\s+Inspect files\s+\{\s+"command": "pwd"/)
+  decisions.mock.mockImplementationOnce(async () => { throw new Error("Timed out") })
+  press("\x0e")
+  await setImmediate()
+  assert.match(panel(), /Timed out/)
+  ui.renderNow()
+  const state = ui.captureRenderState()
+  const row = state.previousLines.findIndex(line => line.includes("Deny"))
+  assert.ok(row >= 0)
+  const column = stripTerminalSequences(state.previousLines[row]).indexOf("Deny")
+  press(`\x1b[<0;${column + 1};${row + 1}m`)
+  press(`\x1b[${state.hardwareCursorRow + 1};3R`)
+  await setImmediate()
+  assert.equal(decisions.mock.callCount(), 3)
+  assert.deepEqual(decisions.mock.calls[2].arguments, [
+    "test", "command", { behavior: "deny", selectedActionId: "reject", message: "Denied by user" },
+  ])
+  assert.match(panel(), /Thinking/)
+  assert.equal(editor.getText(), "y")
+  editor.setText("")
+  request("external")
+  receive({ agentId: "test", event: { type: "permission_resolved", requestId: "external" } })
+  assert.match(panel(), /Thinking/)
+  assert.equal(decisions.mock.callCount(), 3)
+
+  request("plan", {
+    kind: "plan", title: "Plan", mcp: undefined, description: "Review before implementation",
+    input: { plan: "Update the tests" },
+    actions: [{ id: "implement", behavior: "allow", label: "Implement" }],
+  })
+  receive({ agentId: "test", event: { type: "turn_completed" } })
+  assert.match(panel(), /Update the tests\s+Implement \[ctrl\+y\]/)
+  press("\x19")
+  await setImmediate()
+  assert.deepEqual(decisions.mock.calls[3].arguments, [
+    "test", "plan", { behavior: "allow", selectedActionId: "implement" },
+  ])
+  assert.equal(panel(), "")
+  receive({ agentId: "test", event: { type: "turn_started" } })
+  assert.match(panel(), /Thinking/)
+
   function child(title, status, parentAgentId = "test") {
     const subagent = {
       id: title, title, status, parentAgentId, provider: "claude", subtitle: "Opus",
@@ -216,8 +284,10 @@ test("send multiline prompts to one agent and interrupt a follow-up", async t =>
   assert.doesNotMatch(panel(), /Pine/)
   press("\x1b")
   assert.equal(cancel.mock.callCount(), 0)
+  request("interrupted")
   press("\x03")
   assert.deepEqual(cancel.mock.calls[0].arguments, ["test"])
+  assert.doesNotMatch(panel(), /Allow/)
   receive({ event: { type: "turn_canceled" } })
 
   press("d")
@@ -226,6 +296,27 @@ test("send multiline prompts to one agent and interrupt a follow-up", async t =>
   press("\x04")
   assert.equal(close.mock.callCount(), 1)
   assert.ok(write.mock.calls.some(call => call.arguments[0].includes("\x1b[?1000l")))
+})
+
+test("preserve provider choices and use the one-time action for approval", () => {
+  const actions = [
+    { id: "always", behavior: "allow", label: "Allow for this session" },
+    { id: "once", behavior: "allow", label: "Allow once" },
+    { id: "deny", behavior: "deny", label: "Reject" },
+  ]
+  const sent = []
+  const panel = new Permission({ name: "Read", actions }, async action => sent.push(action), () => {})
+  const lines = panel.render(18)
+  assert.ok(lines.every(line => visibleWidth(line) <= 18))
+  assert.match(stripTerminalSequences(panel.render(100).join("\n")), /Allow once \[ctrl\+y\]/)
+  panel.handleKey("\x19")
+  assert.deepEqual(sent, [actions[1]])
+})
+
+test("leave structured questions for Paseo", () => {
+  const question = new Permission({ name: "Choose", kind: "question" }, assert.fail, () => {})
+  assert.match(question.render(80).join("\n"), /Open Paseo to answer/)
+  assert.equal(question.handleKey("\x19"), false)
 })
 
 test("show only the subagent information that Paseo supplies", () => {
