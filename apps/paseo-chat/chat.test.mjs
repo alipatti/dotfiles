@@ -107,8 +107,8 @@ test("send multiline prompts to one agent and interrupt a follow-up", async t =>
     report: { status: "available", windows: [{ id: "week", label: "Weekly", shortLabel: "wk", usedPct: 95 }] },
   }
   usageUpdate({ type: "status", payload: { status: "usage_report_changed", report: weekly } })
-  assert.match(status.render(120).join("\n"), /\x1b\[2m.*Gemini.* 22% \|  95%\x1b\[22m/)
-  assert.match(status.render(34).join("\n"), /\x1b\[2m 22% \|  95%\x1b\[22m/)
+  assert.match(status.render(120).join("\n"), /\x1b\[90m.*Gemini.* 22% \|  \x1b\[31m95%\x1b\[39m/)
+  assert.match(status.render(34).join("\n"), /\x1b\[90m 22% \|  \x1b\[31m95%\x1b\[39m/)
   const lines = transcript.render(80)
   assert.equal(lines[0], editor.render(80)[0])
   assert.deepEqual(lines.map(line => stripTerminalSequences(line).trimEnd()), ["─".repeat(80), "❯ a", "  b"])
@@ -479,6 +479,7 @@ test("dismiss required questions and submit an empty answer for optional text", 
 test("show only the subagent information that Paseo supplies", () => {
   const child = { id: "cedar", title: "Cedar", provider: "codex" }
   assert.equal(agentLabel(providerChild(child)), " Cedar")
+  assert.equal(agentLabel(providerChild({ ...child, provider: "antigravity" })), " Cedar")
   assert.equal(agentLabel(providerChild({ ...child, subtitle: "Research" })), " Cedar · Research")
   assert.equal(agentLabel(providerChild({ ...child, provider: "gemini" })), "Cedar · gemini")
 })

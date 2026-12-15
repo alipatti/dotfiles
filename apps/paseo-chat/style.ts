@@ -3,7 +3,11 @@ import { highlight, supportsLanguage } from "cli-highlight"
 import { Chalk } from "chalk"
 
 export const color = new Chalk({ level: 1 })
-export const providerIcons = new Map([["claude", ""], ["codex", ""]])
+export const providerIcons = new Map([
+  ["antigravity", ""],
+  ["claude", ""],
+  ["codex", ""],
+])
 
 export function markdown(text: string, padding: number) {
   return new Markdown(text, padding, 0, {

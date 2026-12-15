@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process"
 import { promisify } from "node:util"
-import { Text, type TUI, visibleWidth } from "@earendil-works/pi-tui"
+import { stripTerminalSequences, Text, type TUI, visibleWidth } from "@earendil-works/pi-tui"
 import type { PaseoAgent } from "@getpaseo/client"
 import { UsageReportChangedStatusPayloadSchema, type UsageReportEntry } from "@getpaseo/protocol/messages"
 import { provider } from "./config.ts"
@@ -11,16 +11,26 @@ const run = promisify(execFile)
 const modules = ["directory", "rust", "python", "git_branch", "git_commit", "git_state", "git_status", "git_metrics"]
 
 async function starship() {
+  const cwd = process.cwd()
   const [directory, ...right] = await Promise.all(modules.map(async name => {
-    const { stdout } = await run("starship", ["module", name])
-    // leave git's red and green counts in color.
-    return stdout.replace(/\x1b\[(?!(?:0|3[12]|9[12])m)[0-9;]*m/g, "").replace(/\s+(?=\x1b\[0m)/g, "").trim()
+    const { stdout } = await run("starship", ["module", name, "--path", cwd, "--logical-path", cwd])
+    // match config/agents/statusline.py and restore gray after red and green.
+    const text = stdout
+      .replace(/\x1b\[(?!(?:0|3[12]|9[12])m)[0-9;]*m/g, "")
+      .replace(/^((?:\x1b\[[0-9;]*m)*)\s+/, "$1")
+      .replace(/\s+((?:\x1b\[[0-9;]*m)*)$/, "$1")
+      .replaceAll("\x1b[0m", "\x1b[39m")
+    return stripTerminalSequences(text).trim() ? text : ""
   }))
   return [directory, right.filter(Boolean).join(" ")].filter(Boolean).join(" | ")
 }
 
 function percent(value: number) {
-  return Math.round(value) + "%"
+  const rounded = Math.round(value)
+  const shown = rounded + "%"
+  if (rounded >= 90) return color.red(shown)
+  if (rounded >= 75) return color.yellow(shown)
+  return shown
 }
 
 function tokens(count: number) {
@@ -29,7 +39,7 @@ function tokens(count: number) {
 
 function reset(at: string) {
   const minutes = Math.floor((Date.parse(at) - Date.now()) / 60000)
-  if (minutes <= 0) return "now"
+  if (minutes < 0) return "now"
   const hours = Math.floor(minutes / 60)
   if (hours >= 24) return `${Math.floor(hours / 24)}d ${hours % 24}h`
   return hours ? `${hours}h ${minutes % 60}m` : `${minutes}m`
@@ -68,7 +78,7 @@ export class Status extends Text {
     const agent = [`󰚩 ${this.model}`, this.context].filter(Boolean).join(" ")
     const combined = [agent, limits].filter(Boolean).join(" | ")
     const info = visibleWidth(combined) <= width - 4 ? [combined] : [agent, limits]
-    this.setText([this.prompt, ...info.map(line => color.dim(line))].filter(Boolean).join("\n"))
+    this.setText([this.prompt, ...info].filter(Boolean).map(line => color.gray(line)).join("\n"))
     return super.render(width)
   }
 
