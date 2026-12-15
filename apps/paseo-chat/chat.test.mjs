@@ -172,7 +172,7 @@ test("send multiline prompts to one agent and interrupt a follow-up", async t =>
   const spinner = previousLines.findIndex(line => line.includes("2 subagents running"))
   press(`\x1b[<0;2;${spinner + 1}m`)
   press(`\x1b[${hardwareCursorRow + 1};3R`)
-  assert.match(panel(), /Cedar · Opus/)
+  assert.match(panel(), / Cedar · Opus/)
   assert.match(panel(), /Juniper/)
   assert.doesNotMatch(panel(), /Elsewhere/)
   child("Cedar", "completed")
@@ -181,7 +181,7 @@ test("send multiline prompts to one agent and interrupt a follow-up", async t =>
   child("Juniper", "completed")
   assert.match(panel(), /No running subagents/)
   press("\x0f")
-  assert.match(output(), /Cedar · Opus · completed · 17.6s/)
+  assert.match(output(), / Cedar · Opus · completed · 17.6s/)
   assert.doesNotMatch(output(), /Sub-agent/)
   const providerTimeline = t.mock.method(daemon, "fetchProviderSubagentTimeline", async (parent, id) => {
     assert.equal(parent, "test")
@@ -201,11 +201,11 @@ test("send multiline prompts to one agent and interrupt a follow-up", async t =>
   assert.match(output(), /Paseo did not include the prompt/)
   assert.doesNotMatch(output(), /Later follow-up/)
   const agent = {
-    id: "pine", title: "Pine", model: "Sonnet", status: "running",
+    id: "pine", title: "Pine", provider: "claude", model: "Sonnet", status: "running",
     createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
   }
   managedUpdate({ type: "agent_update", payload: { kind: "upsert", agent } })
-  assert.match(panel(), /Pine · Sonnet/)
+  assert.match(panel(), / Pine · Sonnet/)
   t.mock.method(daemon, "fetchAgentTimeline", async id => ({
     entries: [{ item: { type: "user_message", text: `Task for ${id}` } }],
   }))
@@ -230,8 +230,9 @@ test("send multiline prompts to one agent and interrupt a follow-up", async t =>
 
 test("show only the subagent information that Paseo supplies", () => {
   const child = { id: "cedar", title: "Cedar", provider: "codex" }
-  assert.equal(agentLabel(providerChild(child)), "Cedar")
-  assert.equal(agentLabel(providerChild({ ...child, subtitle: "Research" })), "Cedar · Research")
+  assert.equal(agentLabel(providerChild(child)), " Cedar")
+  assert.equal(agentLabel(providerChild({ ...child, subtitle: "Research" })), " Cedar · Research")
+  assert.equal(agentLabel(providerChild({ ...child, provider: "gemini" })), "Cedar · gemini")
 })
 
 test("keep a tool open as output arrives and expand a long preview", () => {

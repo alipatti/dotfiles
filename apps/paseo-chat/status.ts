@@ -5,11 +5,10 @@ import type { PaseoAgent } from "@getpaseo/client"
 import { UsageReportChangedStatusPayloadSchema, type UsageReportEntry } from "@getpaseo/protocol/messages"
 import { provider } from "./config.ts"
 import { api, daemon } from "./daemon.ts"
-import { color } from "./style.ts"
+import { color, providerIcons } from "./style.ts"
 
 const run = promisify(execFile)
 const modules = ["directory", "rust", "python", "git_branch", "git_commit", "git_state", "git_status", "git_metrics"]
-const usageIcons = new Map([["claude", ""], ["codex", ""]])
 
 async function starship() {
   const [directory, ...right] = await Promise.all(modules.map(async name => {
@@ -38,7 +37,7 @@ function reset(at: string) {
 
 function usage(entry: UsageReportEntry) {
   if (entry.report.status !== "available" || entry.defaultEnabled === false) return []
-  const source = usageIcons.get(entry.sourceId) ?? entry.sourceLabel
+  const source = providerIcons.get(entry.sourceId) ?? entry.sourceLabel
   const windows = entry.report.windows
   const summary = windows.filter(w => w.summary)
   return (summary.length ? summary : windows).flatMap(w => {

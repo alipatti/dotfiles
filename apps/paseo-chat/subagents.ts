@@ -6,6 +6,7 @@ type ProviderAgent = Awaited<ReturnType<typeof daemon.listProviderSubagents>>["s
 export type Subagent = {
   type: "child"
   callId: string
+  provider: ProviderAgent["provider"]
   providerParentId?: string
   name: string
   model?: string | null
@@ -20,6 +21,7 @@ export function providerChild(child: ProviderAgent): Subagent {
   return {
     type: "child",
     callId: child.id,
+    provider: child.provider,
     providerParentId: child.parentAgentId,
     name: child.title || child.description || child.id,
     subtitle: child.subtitle,
@@ -82,6 +84,7 @@ export async function watchSubagents(
     change({
       type: "child",
       callId: agent.id,
+      provider: agent.provider,
       name: agent.title || agent.id,
       model: agent.runtimeInfo?.model ?? agent.model,
       createdAt: agent.createdAt,

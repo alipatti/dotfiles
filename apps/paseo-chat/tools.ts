@@ -1,6 +1,6 @@
 import { Container, stripTerminalSequences, Text, truncateToWidth, type TuiMouseEvent } from "@earendil-works/pi-tui"
 import type { PaseoAgentTimelineEvent } from "@getpaseo/client"
-import { color } from "./style.ts"
+import { color, providerIcons } from "./style.ts"
 import { initialPrompt, type Subagent } from "./subagents.ts"
 
 type Timeline = Extract<PaseoAgentTimelineEvent["event"], { type: "timeline" }>
@@ -8,7 +8,9 @@ export type Tool = Extract<Timeline["item"], { type: "tool_call" }>
 type Row = Tool | Subagent
 
 export function agentLabel(child: Subagent) {
-  return [child.name, child.model ?? child.subtitle].filter(Boolean).join(" · ")
+  const icon = providerIcons.get(child.provider)
+  const name = icon ? `${icon} ${child.name}` : child.name
+  return [name, !icon && child.provider, child.model ?? child.subtitle].filter(Boolean).join(" · ")
 }
 
 function duration(child: Subagent) {
