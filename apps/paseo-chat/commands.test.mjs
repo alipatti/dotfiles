@@ -3,7 +3,24 @@ import { test } from "node:test"
 import { setImmediate } from "node:timers/promises"
 import { setKittyProtocolActive, stripTerminalSequences } from "@earendil-works/pi-tui"
 import { api, daemon } from "./daemon.ts"
-import { activity, editor, status, transcript, ui } from "./ui.ts"
+import { activity, createPicker, editor, status, transcript, ui } from "./ui.ts"
+
+test("stop arrows and control keys at the first and last choices", () => {
+  const items = ["a", "b", "c"].map(value => ({ value, label: value }))
+  const list = createPicker(items, 2)
+  const check = (keys, expected) => {
+    for (const key of keys) {
+      list.setSelectedIndex(1)
+      list.handleInput(key)
+      assert.equal(list.getSelectedItem().value, expected)
+      list.handleInput(key)
+      assert.equal(list.getSelectedItem().value, expected)
+    }
+  }
+  check(["\x1b[A", "\x10", "\x0b"], "a")
+  check(["\x1b[B", "\x0e", "\x0a"], "c")
+  check(["j", "k"], "b")
+})
 
 test("complete commands, change models, compact, and start a fresh chat", async t => {
   let press, receive
@@ -73,6 +90,8 @@ test("complete commands, change models, compact, and start a fresh chat", async 
   await submit("/model")
   await choose()
   await choose()
+  press("\x1b[B")
+  press("\x10")
   await choose()
   assert.match(render(status), /first low/)
   assert.equal(create.mock.callCount(), 0)
@@ -113,11 +132,21 @@ test("complete commands, change models, compact, and start a fresh chat", async 
   assert.equal(editor.disableSubmit, false)
   assert.equal(apply.mock.callCount(), 0)
   await submit("/model")
-  await choose()
+  press("\x1b[D")
+  assert.match(render(activity), /Provider/)
+  press("\x1b[C")
   assert.match(render(activity), /First/)
-  await choose()
+  press("\x1b[C")
   assert.match(render(activity), /Reasoning effort/)
-  await choose(1)
+  press("\x1b[106;5u")
+  press("\x1b[C")
+  await setImmediate()
+  assert.match(render(activity), /Reasoning effort/)
+  assert.equal(apply.mock.callCount(), 0)
+  press("\x1b[D")
+  press("\x1b[D")
+  assert.match(render(activity), /Provider/)
+  await submit()
   assert.deepEqual(apply.mock.calls[0].arguments, [
     "agent", { modelId: "first", thinkingOptionId: "high" }, { expectedProvider: "codex" },
   ])
@@ -125,7 +154,10 @@ test("complete commands, change models, compact, and start a fresh chat", async 
 
   await submit("/model")
   await choose(1)
-  await choose(1)
+  press("\x1b[B")
+  press("\x1b[C")
+  assert.match(render(activity), /Model · antigravity/)
+  await choose()
   assert.equal(change.mock.callCount(), 0)
   await submit("continue")
   assert.deepEqual(change.mock.calls[0].arguments, ["agent", {

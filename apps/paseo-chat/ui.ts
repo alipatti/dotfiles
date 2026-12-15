@@ -1,6 +1,7 @@
 import {
   CombinedAutocompleteProvider,
   Container, Editor, KeybindingsManager, Loader, ProcessTerminal,
+  getKeybindings, SelectList, type SelectItem, type SelectListLayoutOptions,
   type SlashCommand, type TuiMouseEvent,
   setKeybindings, Text, TUI_KEYBINDINGS,
 } from "@earendil-works/pi-tui"
@@ -77,12 +78,28 @@ setKeybindings(new KeybindingsManager(TUI_KEYBINDINGS, editorKeys))
 export const ui = new ChatScreen(new ProcessTerminal(), true)
 export const transcript = new Container()
 export const activity = ui.activity
-export const selectTheme = {
+const selectTheme = {
   selectedPrefix: color.cyan,
   selectedText: color.bold,
   description: color.dim,
   scrollInfo: color.dim,
   noMatch: color.dim,
+}
+
+function preventWrap(list: SelectList, items: SelectItem[]) {
+  const handleInput = list.handleInput.bind(list)
+  list.handleInput = data => {
+    const kb = getKeybindings()
+    const item = list.getSelectedItem()
+    if (item === items[0] && kb.matches(data, "tui.select.up")) return
+    if (item === items.at(-1) && kb.matches(data, "tui.select.down")) return
+    handleInput(data)
+  }
+  return list
+}
+
+export function createPicker(items: SelectItem[], visible: number, layout?: SelectListLayoutOptions) {
+  return preventWrap(new SelectList(items, visible, selectTheme, layout), items)
 }
 
 export function createPrompt() {
@@ -105,6 +122,10 @@ class ChatPrompt extends Prompt {
   constructor() {
     super()
     this.setAutocompleteProvider(this.completions)
+    // pi-tui builds its own list for each new set of suggestions.
+    const createList = this["createAutocompleteList"].bind(this)
+    this["createAutocompleteList"] = (prefix: string, items: SelectItem[]) =>
+      preventWrap(createList(prefix, items), items)
     // clear stale matches before tab can replace the wrong prefix during a new search.
     this.onChange = () => {
       if (this.isShowingAutocomplete()) this.setAutocompleteProvider(this.completions)

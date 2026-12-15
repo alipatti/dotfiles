@@ -18,18 +18,8 @@ function details(request: AgentPermissionRequest) {
   return JSON.stringify(detail ?? metadata?.toolArgs, null, 2)
 }
 
-type Action = AgentPermissionResponse | "back" | "next" | "dismiss"
-type Choice = { action: Action, key?: KeyId, label: string }
-
-function formChoices(form: QuestionForm): Choice[] {
-  const send = editorKeys["tui.input.submit"]
-  const buttons: Choice[] = [
-    { action: "next", key: send, label: color.green(form.last ? "Submit" : "Next") },
-    { action: "dismiss", key: keys.deny, label: color.red(stripTerminalSequences(form.dismissLabel)) },
-  ]
-  if (!form.first) buttons.unshift({ action: "back", key: keys.questionBack, label: "Back" })
-  return buttons
-}
+type Action = AgentPermissionResponse | "submit" | "dismiss"
+type Choice = { action: AgentPermissionResponse, key?: KeyId, label: string }
 
 function choices(request: AgentPermissionRequest): Choice[] {
   if (request.kind === "question") return []
@@ -93,17 +83,16 @@ export class Permission {
     }
   }
 
-  private get actions() {
-    return this.form ? formChoices(this.form) : this.choices
-  }
-
   handleKey(data: string) {
-    const choice = this.actions.find(({ key }) => key && matchesKey(data, key))
-    if (choice) {
-      if (!isKeyRepeat(data)) void this.respond(choice.action)
+    let action: Action | undefined
+    if (this.form && matchesKey(data, editorKeys["tui.input.submit"])) action = "submit"
+    else if (this.form && matchesKey(data, keys.deny)) action = "dismiss"
+    else action = this.choices.find(({ key }) => key && matchesKey(data, key))?.action
+    if (action) {
+      if (!isKeyRepeat(data)) void this.respond(action)
     } else if (this.form && !this.sending) {
       this.error = ""
-      this.form.current.handleKey(data)
+      this.form.handleKey(data)
       this.redraw()
     } else return Boolean(this.form)
     return true
@@ -132,7 +121,7 @@ export class Permission {
     if (this.sending) return [...lines, ...new Text(color.dim("Sending decision…"), 2, 0).render(width)]
     if (this.error) lines.push(...new Text(color.red(this.error), 2, 0).render(width))
     const padding = " ".repeat(Math.min(2, width - 1))
-    const buttons = this.actions.map(({ action, label, key }) => ({
+    const buttons = this.choices.map(({ action, label, key }) => ({
       action, label: label + (key ? color.dim(` [${key}]`) : ""),
     }))
     const inline = visibleWidth(padding + buttons.map(choice => choice.label).join("   ")) <= width

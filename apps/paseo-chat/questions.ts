@@ -1,8 +1,8 @@
-import { matchesKey, SelectList, stripTerminalSequences as clean, Text, type TuiMouseEvent } from "@earendil-works/pi-tui"
+import { matchesKey, type SelectList, stripTerminalSequences as clean, Text, type TuiMouseEvent } from "@earendil-works/pi-tui"
 import type { AgentPermissionRequest, AgentPermissionResponse } from "@getpaseo/protocol/agent-types"
 import { keys } from "./config.ts"
 import { color } from "./style.ts"
-import { createPrompt, selectTheme } from "./ui.ts"
+import { createPicker, createPrompt } from "./ui.ts"
 
 type Question = {
   header: string
@@ -13,7 +13,6 @@ type Question = {
   isOther?: boolean
   allowEmpty?: boolean
   placeholder?: string
-  dismissLabel?: string
 }
 
 class Field {
@@ -40,7 +39,7 @@ class Field {
 
     const items = options.map(({ label }, i) => ({ value: String(i), label: clean(label).replace(/\s+/g, " ") }))
     if (this.editor) items.push({ value: "other", label: "Other…" })
-    this.list = new SelectList(items, 6, selectTheme, {
+    this.list = createPicker(items, 6, {
       truncatePrimary: ({ item }) => {
         const other = item.value === "other"
         const text = other && this.editor?.getExpandedText().trim()
@@ -71,6 +70,16 @@ class Field {
   }
 
   handleKey(data: string) {
+    const back = matchesKey(data, keys.panelBack)
+    const next = matchesKey(data, keys.panelNext)
+    if (back || next) {
+      if (!this.editing || !this.editor) return back ? -1 : 1
+      // leave the editor only when the cursor can't move any farther.
+      const { line, col } = this.editor.getCursor()
+      const lines = this.editor.getLines()
+      if (back && line === 0 && col === 0) return -1
+      if (next && line === lines.length - 1 && col === lines[line].length) return 1
+    }
     if (this.list && this.editor && matchesKey(data, keys.questionEdit)) {
       this.editing = !this.editing
       if (this.editing) this.list.setSelectedIndex(this.question.options.length)
@@ -81,6 +90,7 @@ class Field {
       if (item && matchesKey(data, keys.questionToggle)) this.list.onSelect?.(item)
       else this.list.handleInput(data)
     }
+    return 0
   }
 
   handleMouse(event: TuiMouseEvent) {
@@ -102,11 +112,6 @@ class Field {
       if (q.placeholder) lines.push(...new Text(color.dim(clean(q.placeholder)), 2, 0).render(width))
       lines.push(...this.editor.render(width))
     }
-    if (this.list) {
-      const hints = this.editing ? [] : [`↑↓ move · ${keys.questionToggle} select`]
-      if (this.editor) hints.push(`${keys.questionEdit} ${this.editing ? "choices" : "other"}`)
-      lines.push(...new Text(color.dim(hints.join(" · ")), 2, 0).render(width))
-    }
     return lines
   }
 }
@@ -115,7 +120,6 @@ export class QuestionForm {
   private fields: Field[]
   private input: AgentPermissionRequest["input"]
   private index = 0
-  readonly dismissLabel: string
 
   static from(request: AgentPermissionRequest) {
     const questions = request.input?.questions
@@ -129,34 +133,30 @@ export class QuestionForm {
   private constructor(input: AgentPermissionRequest["input"], questions: Question[]) {
     this.input = input
     this.fields = questions.map(q => new Field(q))
-    this.dismissLabel = questions.find(q => q.dismissLabel)?.dismissLabel ?? "Dismiss"
   }
 
   get current() { return this.fields[this.index] }
-  get first() { return this.index === 0 }
-  get last() { return this.index === this.fields.length - 1 }
+
+  handleKey(data: string) {
+    const step = matchesKey(data, keys.questionBack) ? -1 : this.current.handleKey(data)
+    if (this.fields[this.index + step]) this.index += step
+  }
 
   render(width: number) {
     const progress = this.fields.length > 1 ? `${this.index + 1}/${this.fields.length} · ` : ""
     return this.current.render(width, progress)
   }
 
-  act(id: string): AgentPermissionResponse | undefined {
-    if (id === "back") {
-      this.index--
-      return
-    }
+  act(id: "submit" | "dismiss"): AgentPermissionResponse {
     if (id === "dismiss") {
       if (!this.fields.every(f => f.question.allowEmpty && !f.question.options.length)) {
         return { behavior: "deny", message: "Dismissed by user" }
       }
     } else {
-      if (!this.current.answer() && !this.current.question.allowEmpty) {
+      const missing = this.fields.findIndex(field => !field.question.allowEmpty && !field.answer())
+      if (missing !== -1) {
+        this.index = missing
         throw new Error("Choose an option or enter an answer.")
-      }
-      if (!this.last) {
-        this.index++
-        return
       }
     }
     const answers = Object.fromEntries(this.fields.map(field => [field.question.header, field.answer()]))

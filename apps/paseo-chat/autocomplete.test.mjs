@@ -40,7 +40,9 @@ test("complete @ paths from the chat working directory with tab or a click", asy
   assert.ok(lines.some(line => line.includes("src/example.ts")))
   assert.ok(!lines.some(line => line.includes("example.ignore")))
   assert.ok(write.mock.calls.some(call => call.arguments[0].includes("\x1b[?1000h")))
-  editor.handleInput("\x1b[B")
+  editor.handleInput("\x0b")
+  editor.handleInput("\x0a")
+  editor.handleInput("\x0e")
   editor.handleInput("\t")
   assert.equal(editor.getText(), 'read @"src/example notes.md" ')
   assert.equal(submit.mock.callCount(), 0)
@@ -59,6 +61,12 @@ test("complete @ paths from the chat working directory with tab or a click", asy
   for (const key of "example.ts") editor.handleInput(key)
   editor.handleInput("\t")
   await t.waitFor(() => assert.equal(editor.getText(), "@src/example.ts "))
+
+  editor.setText("")
+  await type("@example")
+  editor.handleInput("j")
+  editor.handleInput("k")
+  assert.equal(editor.getText(), "@examplejk")
 
   editor.setText("")
   await type("@example")
