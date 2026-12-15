@@ -2,7 +2,7 @@ import {
   CombinedAutocompleteProvider,
   Container, Editor, KeybindingsManager, Loader, ProcessTerminal,
   getKeybindings, SelectList, type SelectItem, type SelectListLayoutOptions,
-  type SlashCommand, type TuiMouseEvent, truncateToWidth, setKeybindings, TUI_KEYBINDINGS,
+  type SlashCommand, truncateToWidth, setKeybindings, TUI_KEYBINDINGS,
 } from "@earendil-works/pi-tui"
 import { editorKeys, initialModel, keys, type Model } from "./config.ts"
 import { daemon } from "./daemon.ts"
@@ -10,6 +10,7 @@ import { ChatScreen } from "./screen.ts"
 import { Status } from "./status.ts"
 import { color, prompt } from "./style.ts"
 import { agentLabel } from "./tools.ts"
+import { Transcript } from "./transcript.ts"
 import type { Subagent } from "./subagents.ts"
 
 class Prompt extends Editor {
@@ -74,8 +75,8 @@ setKeybindings(new KeybindingsManager(TUI_KEYBINDINGS, editorKeys))
 
 export const ui = new ChatScreen(new ProcessTerminal(), true)
 
-export const transcript = ui.transcript
-export const activity = ui.activity
+export const transcript = new Transcript(() => ui.requestRender())
+export const activity = new Container()
 const selectTheme = {
   selectedPrefix: color.cyan,
   selectedText: color.bold,
@@ -127,7 +128,6 @@ class ChatPrompt extends Prompt {
     let lastPaste: { raw: string, line: number, col: number } | undefined
     // clear stale matches before tab can replace the wrong prefix during a new search.
     this.onChange = () => {
-      ui.follow()
       lastPaste = undefined
       if (this.isShowingAutocomplete()) this.setAutocompleteProvider(this.completions)
     }
@@ -206,6 +206,8 @@ export const composer = new Container()
 composer.addChild(editor)
 
 export const status = new Status(ui)
+ui.addChild(transcript)
+ui.addChild(activity)
 ui.addChild(composer)
 ui.addChild(status)
 ui.setFocus(editor)
@@ -223,16 +225,6 @@ export class Spinner extends Loader {
   showAgents(children: Iterable<Subagent>) {
     this.agents = Array.from(children, agentLabel)
     this.setMessage(this.task)
-  }
-
-  get canExpand() {
-    return this.agents.length > 0
-  }
-
-  handleMouse({ y, width }: TuiMouseEvent) {
-    if (!this.canExpand || y < 1 || y >= super.render(width).length) return
-    this.expanded = !this.expanded
-    return { handled: true }
   }
 
   override setMessage(task: string) {

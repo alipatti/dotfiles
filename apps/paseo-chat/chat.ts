@@ -258,11 +258,8 @@ export async function startChat() {
     const next = permissions.values().next().value
     if (data.startsWith("\x1b]5522;")) receiveImage(data)
     else if (picker && !next) picker.handleKey(data)
-    else if (matchesKey(data, keys.toggleTools) || matchesKey(data, keys.toolOutput)) {
-      const detail = matchesKey(data, keys.toggleTools) ? "calls" : "output"
-      ui.pin()
-      transcript.toggle(detail)
-    } else if (!next?.form && !editor.capturesViewportInput && ui.handleScrollKey(data)) return true
+    else if (matchesKey(data, keys.toggleTools)) transcript.toggle("calls")
+    else if (matchesKey(data, keys.toolOutput)) transcript.toggle("output")
     else if (matchesKey(data, keys.toggleAgents) && turn) {
       turn.spinner.expanded = !turn.spinner.expanded
       ui.requestRender()
@@ -282,12 +279,11 @@ export async function startChat() {
   clearChat()
   showActivity()
   editor.onSubmit = text => {
-    ui.follow()
     paste = undefined
     void send(text).catch(warn)
   }
   const stopInput = ui.addInputListener(data => {
-    if (ui.handleMouseInput(data) || (!isKeyRelease(data) && handleKey(data))) return { consume: true }
+    if (!isKeyRelease(data) && handleKey(data)) return { consume: true }
   })
   ui.start()
   status.start()

@@ -1,12 +1,9 @@
-import { type Component, Text, type TuiMouseEvent } from "@earendil-works/pi-tui"
+import { Container, Text } from "@earendil-works/pi-tui"
 import { clean, color, markdown, prompt } from "./style.ts"
 import type { Subagent } from "./subagents.ts"
 import { ToolGroup, type Detail, type Tool } from "./tools.ts"
 
-type Block = { component: Component, start: number, height: number }
-
-export class Transcript implements Component {
-  private blocks: Block[] = []
+export class Transcript extends Container {
   private redraw: () => void
   private detail: Detail = "summary"
   private groups = new Map<string, ToolGroup>()
@@ -15,57 +12,13 @@ export class Transcript implements Component {
   private messageId?: string
 
   constructor(redraw: () => void) {
+    super()
     this.redraw = redraw
-  }
-
-  get canExpand() {
-    return this.blocks.some(block => block.component instanceof ToolGroup)
   }
 
   toggle(detail: Detail) {
     this.detail = this.detail === detail ? "summary" : detail
-    for (const { component } of this.blocks) {
-      if (component instanceof ToolGroup) component.setDetail(this.detail)
-    }
     this.redraw()
-  }
-
-  private addBlock(component: Component) {
-    this.blocks.push({ component, start: 0, height: 0 })
-  }
-
-  invalidate() {
-    for (const { component } of this.blocks) component.invalidate()
-  }
-
-  render(width: number) {
-    const lines: string[] = []
-    for (const block of this.blocks) {
-      const part = block.component.render(width)
-      block.start = lines.length
-      block.height = part.length
-      for (const line of part) lines.push(line)
-    }
-    return lines
-  }
-
-  private blockAt(row: number) {
-    return this.blocks.find(block => row >= block.start && row < block.start + block.height)
-  }
-
-  // keep the same block and line visible across layout changes. if the
-  // line disappears on collapse, fall back to the block's last line.
-  anchorAt(row: number) {
-    const block = this.blockAt(row)
-    if (!block) return () => row
-    const offset = row - block.start
-    return () => block.start + Math.min(offset, Math.max(0, block.height - 1))
-  }
-
-  handleMouse(event: TuiMouseEvent) {
-    const block = this.blockAt(event.y)
-    if (!block) return
-    return block.component.handleMouse?.({ ...event, y: event.y - block.start, height: block.height })
   }
 
   assistant(text: string, id?: string) {
@@ -83,9 +36,9 @@ export class Transcript implements Component {
     const index = tool.type === "child" ? this.childGroups : this.groups
     let group = index.get(tool.callId)
     if (!group) {
-      const last = this.blocks.at(-1)?.component
-      group = last instanceof ToolGroup ? last : new ToolGroup(this.detail)
-      if (group !== last) this.addBlock(group)
+      const last = this.children.at(-1)
+      group = last instanceof ToolGroup ? last : new ToolGroup(() => this.detail)
+      if (group !== last) this.addChild(group)
       index.set(tool.callId, group)
       this.append = undefined
     }
@@ -99,23 +52,23 @@ export class Transcript implements Component {
     this.groups.clear()
   }
 
-  clear() {
-    this.blocks = []
+  override clear() {
+    super.clear()
     this.endTurn()
     this.childGroups.clear()
     this.detail = "summary"
   }
 
   message(text: string) {
-    this.addBlock(new Text("\n" + text, 0, 0))
+    this.addChild(new Text("\n" + text, 0, 0))
     this.redraw()
   }
 
   userMessage(text: string) {
-    const first = this.blocks.length === 0
+    const first = this.children.length === 0
     const styled = clean(text).replace(/(?<!`)`([^`\n]+)`(?!`)/g, (_, code) => color.blue(code))
     const block = new Text(styled, 2, 0)
-    this.addBlock({
+    this.addChild({
       invalidate: () => block.invalidate(),
       render(width) {
         const lines = block.render(width).map((line, index) =>
@@ -136,7 +89,7 @@ export class Transcript implements Component {
 
   private reply() {
     const block = markdown("", 2)
-    this.addBlock({
+    this.addChild({
       invalidate: () => block.invalidate(),
       render(width) {
         const [first, ...rest] = block.render(width)

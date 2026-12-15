@@ -1,13 +1,14 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import { setImmediate } from "node:timers/promises"
-import { CURSOR_MARKER, ProcessTerminal, StdinBuffer, setKittyProtocolActive, stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui"
+import { CURSOR_MARKER, ProcessTerminal, setKittyProtocolActive, stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui"
 import { api, daemon } from "./daemon.ts"
 import { Permission } from "./permissions.ts"
 import { ChatScreen } from "./screen.ts"
 import { formatPrompt } from "./status.ts"
 import { providerChild } from "./subagents.ts"
-import { agentLabel, ToolGroup } from "./tools.ts"
+import { Transcript } from "./transcript.ts"
+import { agentLabel } from "./tools.ts"
 import { activity, composer, editor, status, transcript, ui } from "./ui.ts"
 
 test("replace starship fill with a bar only when both sides have content", () => {
@@ -200,35 +201,6 @@ test("send multiline prompts to one agent and interrupt a follow-up", async t =>
   assert.match(output(), /✻ Worked for \d+s · done /)
   assert.match(transcript.render(80).join("\n"), /\x1b\[34mwc/)
 
-  function click(label) {
-    ui.renderNow()
-    const { previousLines, hardwareCursorRow, previousViewportTop } = ui.captureRenderState()
-    const row = previousLines.findIndex(line => stripTerminalSequences(line).includes(label))
-    assert.notEqual(row, -1)
-    // short chats leave room for shell rows above the inline chat.
-    const offset = Math.min(4, ui.terminal.rows - previousLines.length)
-    const y = row + offset + 1
-    assert.ok(row >= previousViewportTop && y <= ui.terminal.rows)
-    press(`\x1b[<0;5;${y}M`)
-    press(`\x1b[<0;5;${y}m`)
-    if (previousLines.length < ui.terminal.rows) {
-      assert.equal(write.mock.calls.at(-1).arguments[0], "\x1b[6n")
-      press(`\x1b[${hardwareCursorRow + offset + 1};3R`)
-    }
-  }
-  assert.ok(write.mock.calls.some(call => call.arguments[0].includes("\x1b[?1000h")))
-  click("2 commands")
-  assert.match(output(), /pwd · completed/)
-  click("pwd")
-  assert.match(output(), /exit: 0\s+\/tmp/)
-  assert.doesNotMatch(output(), /3 test/)
-  click("wc -l test")
-  click("pwd")
-  assert.match(output(), /3 test/)
-  assert.doesNotMatch(output(), /\/tmp/)
-  click("2 commands")
-  assert.doesNotMatch(output(), /pwd/)
-
   press("\x0f")
   assert.match(output(), /pwd · completed/)
   assert.doesNotMatch(output(), /3 test/)
@@ -382,10 +354,6 @@ test("send multiline prompts to one agent and interrupt a follow-up", async t =>
   assert.match(output(), /› 2 agents/)
   assert.match(panel(), /2 subagents running/)
   assert.doesNotMatch(panel(), /Cedar/)
-  click("2 subagents running")
-  assert.match(panel(), /Cedar/)
-  click("2 subagents running")
-  assert.doesNotMatch(panel(), /Cedar/)
   press("\x13")
   assert.match(panel(), / Cedar · Opus/)
   assert.match(panel(), /Juniper/)
@@ -519,7 +487,8 @@ test("send multiline prompts to one agent and interrupt a follow-up", async t =>
   assert.equal(close.mock.callCount(), 1)
   assert.equal(editor.onSubmit, undefined)
   assert.match(error.mock.calls[0].arguments.join(" "), /Lost timeline/)
-  assert.ok(write.mock.calls.some(call => call.arguments[0].includes("\x1b[?1000l")))
+  const writes = write.mock.calls.map(call => call.arguments[0]).join("")
+  assert.doesNotMatch(writes, /\x1b\[\?(?:1000|1002|1003|1006|1049)h/)
 })
 
 test("preserve provider choices and use the one-time action for approval", () => {
@@ -584,110 +553,24 @@ test("show only the subagent information that Paseo supplies", () => {
   assert.equal(agentLabel(providerChild({ ...child, provider: "gemini" })), "Cedar · gemini")
 })
 
-test("keep individual output open across updates and toggle long previews", () => {
-  const group = new ToolGroup("calls")
+test("expand full tool output across updates and turns", () => {
+  const chat = new Transcript(() => {})
   const tool = { callId: "1", name: "Read", status: "running", detail: { type: "read", filePath: "notes" } }
-  const render = () => group.render(60).map(stripTerminalSequences)
-  function click(label) {
-    const lines = render()
-    const y = lines.findIndex(line => line.includes(label))
-    assert.notEqual(y, -1)
-    assert.ok(group.handleMouse({ y, width: 60, height: lines.length })?.handled)
-  }
-  group.update(tool)
-  click("notes")
-  assert.match(render().join("\n"), /Waiting for output/)
-  const content = Array.from({ length: 15 }, (_, i) => `line ${i + 1}`).join("\n")
-  group.update({ ...tool, status: "completed", detail: { ...tool.detail, content } })
-  assert.doesNotMatch(render().join("\n"), /line 15/)
-  click("Show 5 more lines")
-  assert.match(render().join("\n"), /line 15/)
-  click("Show less")
-  assert.doesNotMatch(render().join("\n"), /line 15/)
-  group.setDetail("output")
-  assert.match(render().join("\n"), /line 15/)
-})
-
-test("click scrolled tool rows and keep the top text in place through ctrl+o", async t => {
-  const input = new StdinBuffer()
-  t.mock.getter(ui.terminal, "rows", () => 16)
-  t.mock.getter(ui.terminal, "columns", () => 80)
-  t.mock.method(daemon, "connect", async () => {})
-  t.mock.method(daemon, "close", async () => {})
-  t.mock.method(status, "start", () => {})
-  t.mock.method(ui.terminal, "start", handler => input.on("data", handler))
-  t.mock.method(ui.terminal, "stop", () => {})
-  const write = t.mock.method(ui.terminal, "write", () => {})
-  const { startChat } = await import("./chat.ts")
-  await startChat()
-  t.after(() => {
-    editor.clearDraft()
-    input.process("\x04")
-    transcript.clear()
-  })
-
-  function command(id, output = "result " + id) {
-    transcript.tool({
-      type: "tool_call", callId: id, name: "shell", status: "completed",
-      detail: { type: "shell", command: "echo " + id, output },
-    })
-  }
-  function frame() {
-    ui.renderNow()
-    return ui.captureRenderState().previousLines.slice(-ui.terminal.rows)
-      .map(line => stripTerminalSequences(line).trim())
-  }
-  function click(label) {
-    const y = frame().findIndex(line => line.includes(label)) + 1
-    assert.ok(y)
-    input.process(`\x1b[<0;4;${y}M\x1b[<0;4;${y}m`)
-  }
-
-  command("earlier")
-  transcript.message(Array.from({ length: 20 }, (_, i) => "reading " + i).join("\n"))
-  command("target")
-  transcript.message("later\n".repeat(ui.terminal.rows + 10))
-  assert.ok(frame().some(line => line.includes("❯")))
-  const start = write.mock.callCount()
-  const ticks = Math.ceil((ui.viewportTop - 14) / 3)
-  input.process("\x1b[<64;4;3M".repeat(ticks))
-  const top = frame()[0]
-  assert.match(top, /reading/)
-  click("1 command")
-  click("echo target")
-  assert.ok(frame().includes("result target"))
-  assert.equal(frame()[0], top)
-  click("echo target")
-  click("1 command")
-  input.process("\x0f")
-  assert.ok(frame().some(line => line.includes("echo target")))
-  assert.equal(frame()[0], top)
-  transcript.message("new output")
-  input.process("\x0f")
-  assert.equal(frame()[0], top)
-  assert.ok(!frame().some(line => line.includes("❯")))
-
-  input.process("\x1b[111;6u") // ctrl+shift+o
-  assert.ok(frame().includes("result target"))
-  const before = ui.viewportTop
-  command("earlier", "first\nsecond\nthird")
-  assert.equal(frame()[0], top)
-  assert.equal(ui.viewportTop, before + 2)
-  click("echo target")
-  assert.ok(!frame().includes("result target"))
-  input.process("\x1b[111;6u")
-  assert.equal(frame()[0], top)
-
-  const writes = write.mock.calls.slice(start).map(call => call.arguments[0]).join("")
-  assert.doesNotMatch(writes, /\x1b\[\?1000l|\x1b\[3J/)
-  input.process("\x1b[1;5F") // ctrl+end
-  assert.ok(frame().some(line => line.includes("❯")))
-  input.process("\x1b[5~") // page up
-  assert.ok(!frame().some(line => line.includes("❯")))
-  input.process("\x1b[<65;4;3M".repeat(5))
-  assert.ok(frame().some(line => line.includes("❯")))
-  input.process("\x1b[5~")
-  assert.ok(!frame().some(line => line.includes("❯")))
-  input.process("z")
-  assert.ok(frame().some(line => line.includes("❯ z")))
+  const render = () => stripTerminalSequences(chat.render(60).join("\n"))
+  chat.tool(tool)
+  chat.toggle("output")
+  assert.match(render(), /Waiting for output/)
+  const content = Array.from({ length: 35 }, (_, i) => `line ${i + 1}`).join("\n")
+  chat.tool({ ...tool, status: "completed", detail: { ...tool.detail, content } })
+  assert.match(render(), /line 35/)
+  assert.doesNotMatch(render(), /Waiting for output/)
+  chat.endTurn()
+  chat.message("next")
+  chat.tool(tool)
+  assert.match(render(), /Waiting for output/)
+  chat.toggle("calls")
+  assert.match(render(), /Read notes/)
+  assert.doesNotMatch(render(), /line 35|Waiting for output/)
+  chat.toggle("calls")
+  assert.doesNotMatch(render(), /Read notes/)
 })

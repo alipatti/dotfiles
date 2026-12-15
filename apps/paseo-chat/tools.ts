@@ -1,4 +1,4 @@
-import { Container, Text, truncateToWidth, type TuiMouseEvent } from "@earendil-works/pi-tui"
+import { Text, truncateToWidth } from "@earendil-works/pi-tui"
 import type { PaseoAgentTimelineEvent } from "@getpaseo/client"
 import { clean, color, providerIcons } from "./style.ts"
 import type { Subagent } from "./subagents.ts"
@@ -69,97 +69,32 @@ function body(tool: Tool) {
 }
 
 const arrow = color.white("› ")
-const previewLines = 10
 export type Detail = "summary" | "calls" | "output"
 
-class ToolRow {
-  private tool: Row
-  private header = new Text("", 2, 0)
-  private content?: Text
-  output: "hidden" | "preview" | "full"
-
-  constructor(tool: Row, output: ToolRow["output"]) {
-    this.tool = tool
-    this.output = output
-    this.update(tool)
-  }
-
-  get name() {
-    return this.tool.type === "child" ? "agent" : describe(this.tool)[0]
-  }
-
-  get failed() {
-    return this.tool.status === "failed"
-  }
-
-  update(tool: Row) {
-    this.tool = tool
-    this.content = undefined
-    const label = tool.type === "child" ? agentLabel(tool) : describe(tool)[1]
-    const style = this.failed ? color.red : color.dim
-    const elapsed = tool.type === "child" && tool.status !== "running" ? " · " + duration(tool) : ""
-    const prefix = tool.type === "child" ? "  " : arrow
-    this.header.setText(prefix + clean(label) + style(" · " + tool.status + elapsed))
-  }
-
-  handleMouse({ y, width, height }: TuiMouseEvent) {
-    if (this.tool.type === "child") return
-    if (y < this.header.render(width).length) {
-      this.output = this.output === "hidden" ? "preview" : "hidden"
-    } else if (y === height - 1 && this.content && this.content.render(width).length > previewLines) {
-      this.output = this.output === "preview" ? "full" : "preview"
-    } else return
-    return { handled: true }
-  }
-
-  invalidate() {
-    this.header.invalidate()
-    this.content?.invalidate()
-  }
-
-  render(width: number) {
-    const lines = this.header.render(width)
-    if (this.tool.type === "child" || this.output === "hidden") return lines
-    this.content ??= body(this.tool)
-    const output = this.content.render(width)
-    if (output.length <= previewLines) return lines.concat(output)
-    const full = this.output === "full"
-    const action = full ? "Show less" : `Show ${output.length - previewLines} more lines`
-    return lines.concat(full ? output : output.slice(0, previewLines),
-      truncateToWidth("    " + arrow + color.dim(action), width))
-  }
-}
+type Call = { tool: Row, name: string, header: Text, content?: Text }
 
 export class ToolGroup {
-  private calls = new Map<string, ToolRow>()
-  private details = new Container()
+  private calls = new Map<string, Call>()
   private summary = ""
-  private expanded = false
-  private output: ToolRow["output"] = "hidden"
+  private detail: () => Detail
 
-  constructor(detail: Detail) {
-    this.setDetail(detail)
-  }
-
-  setDetail(detail: Detail) {
-    this.expanded = detail !== "summary"
-    this.output = detail === "output" ? "full" : "hidden"
-    for (const row of this.calls.values()) row.output = this.output
+  constructor(detail: () => Detail) {
+    this.detail = detail
   }
 
   update(tool: Row) {
-    const row = this.calls.get(tool.callId)
-    if (row) row.update(tool)
-    else {
-      const added = new ToolRow(tool, this.output)
-      this.calls.set(tool.callId, added)
-      this.details.addChild(added)
-    }
+    const [name, label] = tool.type === "child" ? ["agent", agentLabel(tool)] : describe(tool)
+    const style = tool.status === "failed" ? color.red : color.dim
+    const elapsed = tool.type === "child" && tool.status !== "running" ? " · " + duration(tool) : ""
+    const prefix = tool.type === "child" ? "  " : arrow
+    const header = new Text(prefix + clean(label) + style(" · " + tool.status + elapsed), 2, 0)
+    this.calls.set(tool.callId, { tool, name, header })
+
     const counts = new Map<string, number>()
     let failures = 0
     for (const call of this.calls.values()) {
       counts.set(call.name, (counts.get(call.name) ?? 0) + 1)
-      if (call.failed) failures++
+      if (call.tool.status === "failed") failures++
     }
     this.summary = [...counts].map(([name, n]) => {
       const suffix = n === 1 ? "" : name.endsWith("ch") ? "es" : "s"
@@ -168,22 +103,24 @@ export class ToolGroup {
     if (failures) this.summary += color.red(` · ${failures} failed`)
   }
 
-  handleMouse(event: TuiMouseEvent) {
-    if (event.y === 1) {
-      this.expanded = !this.expanded
-      return { handled: true }
-    }
-    if (this.expanded) {
-      return this.details.handleMouse({ ...event, y: event.y - 2, height: event.height - 2 })
-    }
-  }
-
   invalidate() {
-    this.details.invalidate()
+    for (const call of this.calls.values()) {
+      call.header.invalidate()
+      call.content?.invalidate()
+    }
   }
 
   render(width: number) {
-    const header = truncateToWidth(arrow + color.dim(this.summary), width)
-    return ["", header, ...(this.expanded ? this.details.render(width) : [])]
+    const detail = this.detail()
+    const lines = ["", truncateToWidth(arrow + color.dim(this.summary), width)]
+    if (detail === "summary") return lines
+    for (const call of this.calls.values()) {
+      for (const line of call.header.render(width)) lines.push(line)
+      if (detail === "output" && call.tool.type !== "child") {
+        call.content ??= body(call.tool)
+        for (const line of call.content.render(width)) lines.push(line)
+      }
+    }
+    return lines
   }
 }
