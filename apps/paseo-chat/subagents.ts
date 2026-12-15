@@ -1,5 +1,3 @@
-import { homedir } from "node:os"
-import { DatabaseSync } from "node:sqlite"
 import type { PaseoAgent } from "@getpaseo/client"
 import { api, daemon } from "./daemon.ts"
 
@@ -10,27 +8,11 @@ export type Subagent = {
   callId: string
   name: string
   model?: string | null
+  subtitle?: string | null
   description?: string | null
   status: ProviderAgent["status"]
   createdAt: string
   updatedAt: string
-}
-
-// paseo passes the codex thread id but omits the model from its child records.
-function codexModel(id: string) {
-  const home = process.env.CODEX_HOME ?? `${homedir()}/.codex`
-  try {
-    const db = new DatabaseSync(`${home}/state_5.sqlite`, { readOnly: true })
-    try {
-      const model = db.prepare("SELECT model FROM threads WHERE id = ?").get(id)?.model
-      if (typeof model === "string") return model
-    } finally {
-      db.close()
-    }
-  } catch {
-    // the local index may be missing or from another codex version.
-    return undefined
-  }
 }
 
 export function providerChild(child: ProviderAgent): Subagent {
@@ -38,7 +20,7 @@ export function providerChild(child: ProviderAgent): Subagent {
     type: "child",
     callId: child.id,
     name: child.title || child.description || child.id,
-    model: child.provider === "codex" ? codexModel(child.id) : child.subtitle,
+    subtitle: child.subtitle,
     description: child.description,
     status: child.status,
     createdAt: child.createdAt,
@@ -86,7 +68,7 @@ export async function watchSubagents(
       type: "child",
       callId: agent.id,
       name: agent.title || agent.id,
-      model: agent.model,
+      model: agent.runtimeInfo?.model ?? agent.model,
       createdAt: agent.createdAt,
       updatedAt: agent.updatedAt,
       status: running ? "running" : agent.status === "error" ? "failed" : "completed",

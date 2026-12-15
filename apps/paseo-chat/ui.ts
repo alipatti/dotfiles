@@ -1,13 +1,12 @@
-import { execFile } from "node:child_process"
-import { fileURLToPath } from "node:url"
 import {
   Container, Editor, KeybindingsManager, Loader, Markdown, ProcessTerminal, stripTerminalSequences,
   type TuiMouseEvent,
   setKeybindings, Text, TUI_KEYBINDINGS,
 } from "@earendil-works/pi-tui"
 import { highlight, supportsLanguage } from "cli-highlight"
-import { editorKeys, provider } from "./config.ts"
+import { editorKeys } from "./config.ts"
 import { ChatScreen } from "./screen.ts"
+import { Status } from "./status.ts"
 import { color } from "./style.ts"
 import { agentLabel } from "./tools.ts"
 import type { Subagent } from "./subagents.ts"
@@ -38,7 +37,7 @@ export const editor = new Prompt(ui, {
   },
 }, { paddingX: 2 })
 
-const status = new Text("", 2, 0)
+export const status = new Status(ui)
 ui.addChild(transcript)
 ui.addChild(activity)
 ui.addChild(editor)
@@ -79,20 +78,6 @@ export class Spinner extends Loader {
     const lines = super.render(width)
     return this.expanded ? lines.concat(this.panel.render(width)) : lines
   }
-}
-
-const script = fileURLToPath(new URL("../../config/agents/statusline.py", import.meta.url))
-
-export function refreshStatus(model = provider.split("/")[1], context?: number) {
-  const child = execFile("uv", ["run", "--no-project", "--offline", "--no-cache", script], (error, stdout) => {
-    status.setText(error ? color.red(error.message) : stdout.trimEnd())
-    ui.requestRender()
-  })
-  child.stdin!.end(JSON.stringify({
-    cwd: process.cwd(),
-    model: { display_name: model },
-    context_window: { used_percentage: context },
-  }))
 }
 
 export function message(text: string) {

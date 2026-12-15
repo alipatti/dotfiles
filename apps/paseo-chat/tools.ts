@@ -8,7 +8,7 @@ export type Tool = Extract<Timeline["item"], { type: "tool_call" }>
 type Row = Tool | Subagent
 
 export function agentLabel(child: Subagent) {
-  return [child.name, child.model].filter(Boolean).join(" · ")
+  return [child.name, child.model ?? child.subtitle].filter(Boolean).join(" · ")
 }
 
 function duration(child: Subagent) {

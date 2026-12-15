@@ -6,14 +6,12 @@ import { api, daemon } from "./daemon.ts"
 import { color } from "./style.ts"
 import { watchSubagents, type Subagent } from "./subagents.ts"
 import { ToolGroup, type Tool } from "./tools.ts"
-import { activity, completed, editor, message, refreshStatus, reply, Spinner, transcript, ui, userMessage } from "./ui.ts"
+import { activity, completed, editor, message, reply, Spinner, status, transcript, ui, userMessage } from "./ui.ts"
 
 let agent: PaseoAgentHandle | undefined
 let spinner: Spinner | undefined
 let append: ReturnType<typeof reply> | undefined
 let interrupted = false
-let context: number | undefined
-let model = provider.split("/")[1]
 let started = 0
 let latestTools: ToolGroup | undefined
 const groups = new Map<string, ToolGroup>()
@@ -52,7 +50,7 @@ function finish() {
   activity.clear()
   editor.disableSubmit = false
   ui.requestRender()
-  refreshStatus(model, context)
+  void status.refreshPrompt()
 }
 
 function fail(error: unknown) {
@@ -90,9 +88,7 @@ function receive({ event }: PaseoAgentTimelineEvent) {
       finish()
       break
     case "turn_completed": {
-      const used = event.usage?.contextWindowUsedTokens
-      const max = event.usage?.contextWindowMaxTokens
-      if (used != null && max) context = 100 * used / max
+      if (event.usage) status.updateContext(event.usage)
       completed(started)
       finish()
       break
@@ -121,7 +117,7 @@ async function send(text: string) {
       watchSubagents(created.id, running, updateTool),
     ])
     agent = created
-    model = agent.runtimeInfo?.model ?? model
+    status.watch(agent.id)
   }
   if (interrupted) {
     message(color.dim("Interrupted"))
@@ -135,6 +131,7 @@ editor.onSubmit = text => void send(text).catch(fail)
 
 function exit() {
   spinner?.stop()
+  status.stop()
   ui.stop()
   void daemon.close()
 }
@@ -165,7 +162,7 @@ ui.addInputListener(data => {
 
 await daemon.connect()
 ui.start()
-refreshStatus()
+status.start()
 daemon.subscribeConnectionStatus(state => {
   if (state.status === "disconnected") {
     exit()

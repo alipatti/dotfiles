@@ -3,19 +3,38 @@ import { test } from "node:test"
 import { setImmediate } from "node:timers/promises"
 import { setKittyProtocolActive, stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui"
 import { api, daemon } from "./daemon.ts"
-import { ToolGroup } from "./tools.ts"
-import { activity, editor, transcript, ui } from "./ui.ts"
+import { providerChild } from "./subagents.ts"
+import { agentLabel, ToolGroup } from "./tools.ts"
+import { activity, editor, status, transcript, ui } from "./ui.ts"
 
 test("send multiline prompts to one agent and interrupt a follow-up", async t => {
-  let press, receive, providerUpdate, managedUpdate
-  t.mock.method(api, "observeEvents", () => ({
-    subscribe({ update }) { providerUpdate = update },
+  let press, receive, providerUpdate, managedUpdate, usageUpdate, agentUpdate
+  t.mock.method(api, "observeEvents", ([event]) => ({
+    subscribe({ update }) {
+      if (event === "status.usage_report_changed") usageUpdate = update
+      else providerUpdate = update
+    },
     ready: Promise.resolve(),
   }))
-  t.mock.method(daemon, "observeAgents", () => ({
-    subscribe({ update }) { managedUpdate = update },
+  t.mock.method(daemon, "observeAgents", ({ filter }) => ({
+    subscribe({ update }) {
+      if (filter.query) agentUpdate = update
+      else managedUpdate = update
+    },
     ready: Promise.resolve(),
   }))
+  const report = {
+    id: "test-account", account: {}, sourceId: "claude", sourceLabel: "Claude",
+    fetchedAt: "2026-12-15T18:46:40Z",
+    report: { status: "available", windows: [
+      { id: "session", label: "Session", shortLabel: "5h", usedPct: 17, summary: true },
+      { id: "other", label: "Other", usedPct: 25 },
+    ] },
+  }
+  t.mock.method(daemon, "listUsageReports", async (_, publish) => {
+    publish(report)
+    return { reports: [report] }
+  })
   const sent = []
   const create = t.mock.method(api.agents, "create", async () => ({
     id: "test",
@@ -43,6 +62,16 @@ test("send multiline prompts to one agent and interrupt a follow-up", async t =>
   press("\x1b[13;5u")
   await setImmediate()
   assert.deepEqual(sent, ["a\nb"])
+  const footer = () => stripTerminalSequences(status.render(120).join("\n"))
+  assert.match(footer(), /Claude 5h 17%/)
+  assert.doesNotMatch(footer(), /Other/)
+  const lastUsage = { contextWindowUsedTokens: 168000, contextWindowMaxTokens: 258400 }
+  agentUpdate({ type: "agent_update", payload: { kind: "upsert", agent: { id: "test", model: "Gemini", lastUsage } } })
+  assert.match(footer(), /Gemini \| context: 65% \(168k\/258k\)/)
+  const updated = structuredClone(report)
+  updated.report.windows[0].usedPct = 22
+  usageUpdate({ type: "status", payload: { status: "usage_report_changed", report: updated } })
+  assert.match(footer(), /Claude 5h 22%/)
   const lines = transcript.render(80)
   assert.deepEqual(lines.map(line => stripTerminalSequences(line).trimEnd()), ["", "❯ a", "  b"])
   for (const line of lines.slice(1)) {
@@ -165,6 +194,12 @@ test("send multiline prompts to one agent and interrupt a follow-up", async t =>
   press("\x04")
   assert.equal(close.mock.callCount(), 1)
   assert.ok(write.mock.calls.some(call => call.arguments[0].includes("\x1b[?1000l")))
+})
+
+test("show only the subagent information that Paseo supplies", () => {
+  const child = { id: "cedar", title: "Cedar", provider: "codex" }
+  assert.equal(agentLabel(providerChild(child)), "Cedar")
+  assert.equal(agentLabel(providerChild({ ...child, subtitle: "Research" })), "Cedar · Research")
 })
 
 test("keep a tool open as output arrives and expand a long preview", () => {
