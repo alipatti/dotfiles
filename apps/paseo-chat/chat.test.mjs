@@ -63,7 +63,7 @@ test("send multiline prompts to one agent and interrupt a follow-up", async t =>
   await setImmediate()
   assert.deepEqual(sent, ["a\nb"])
   const footer = () => stripTerminalSequences(status.render(120).join("\n"))
-  assert.match(footer(), /Claude 17%/)
+  assert.match(footer(), / 17%/)
   assert.doesNotMatch(footer(), /Other/)
   const lastUsage = { contextWindowUsedTokens: 168000, contextWindowMaxTokens: 258400 }
   agentUpdate({ type: "agent_update", payload: { kind: "upsert", agent: { id: "test", model: "Gemini", lastUsage } } })
@@ -71,16 +71,17 @@ test("send multiline prompts to one agent and interrupt a follow-up", async t =>
   const updated = structuredClone(report)
   updated.report.windows[0].usedPct = 22
   usageUpdate({ type: "status", payload: { status: "usage_report_changed", report: updated } })
-  assert.match(footer(), /Claude 22%/)
+  assert.match(footer(), / 22%/)
   const weekly = {
     ...report, id: "weekly", sourceId: "codex", sourceLabel: "Codex",
     report: { status: "available", windows: [{ id: "week", label: "Weekly", shortLabel: "wk", usedPct: 95 }] },
   }
   usageUpdate({ type: "status", payload: { status: "usage_report_changed", report: weekly } })
-  assert.match(status.render(120).join("\n"), /\x1b\[2m.*Gemini.*Claude 22% \| Codex 95%\x1b\[22m/)
-  assert.match(status.render(48).join("\n"), /\x1b\[2mClaude 22% \| Codex 95%\x1b\[22m/)
+  assert.match(status.render(120).join("\n"), /\x1b\[2m.*Gemini.* 22% \|  95%\x1b\[22m/)
+  assert.match(status.render(34).join("\n"), /\x1b\[2m 22% \|  95%\x1b\[22m/)
   const lines = transcript.render(80)
-  assert.deepEqual(lines.map(line => stripTerminalSequences(line).trimEnd()), ["", "❯ a", "  b"])
+  assert.equal(lines[0], editor.render(80)[0])
+  assert.deepEqual(lines.map(line => stripTerminalSequences(line).trimEnd()), ["─".repeat(80), "❯ a", "  b"])
   for (const line of lines.slice(1)) {
     assert.match(line, /\x1b\[100m/)
     assert.equal(visibleWidth(line), 80)
@@ -145,6 +146,7 @@ test("send multiline prompts to one agent and interrupt a follow-up", async t =>
   press("c")
   press("\x1b[13;5u")
   assert.deepEqual(sent, ["a\nb", "c"])
+  assert.equal(output().split("\n").filter(line => line === "─".repeat(80)).length, 1)
   assert.equal(create.mock.callCount(), 1)
 
   const panel = () => stripTerminalSequences(activity.render(80).join("\n"))

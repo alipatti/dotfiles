@@ -86,6 +86,7 @@ export function message(text: string) {
 }
 
 export function userMessage(text: string) {
+  const first = transcript.children.length === 0
   const styled = text.replace(/(?<!`)`([^`\n]+)`(?!`)/g, (_, code) => color.blue(code))
   const block = new Text(styled, 2, 0)
   transcript.addChild({
@@ -94,7 +95,7 @@ export function userMessage(text: string) {
       const lines = block.render(width).map((line, index) =>
         color.bgGray(index === 0 ? prompt + line.slice(2) : line)
       )
-      return ["", ...lines]
+      return [first ? color.gray("─".repeat(width)) : "", ...lines]
     },
   })
   ui.requestRender()
