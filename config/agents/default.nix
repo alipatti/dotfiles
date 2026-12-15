@@ -34,8 +34,6 @@ let
 in
 {
   home.packages = [
-    pkgs.antigravity-cli
-
     # the nvim-peer skill's script, as a command so the reload hook, sandbox
     # exclusion and permission rule below can name it. copied into the store,
     # and uv caches its dependencies after the first run
@@ -51,6 +49,16 @@ in
     CLAUDE_CODE_DISABLE_TERMINAL_TITLE = "1";
     # drop the cwd from the startup header; the status line already shows it
     CLAUDE_CODE_HIDE_CWD = "1";
+  };
+
+  programs.antigravity-cli = {
+    enable = true;
+    mutableSettings = true; # keep trusted workspaces local
+    settings = {
+      model = "Gemini 4 Hydrogen";
+      # paseo's claude and codex agents can't launch agy in auto mode
+      agentMode = "accept-edits";
+    };
   };
 
   # ~/.claude/settings.json is generated from this. claude code cannot write

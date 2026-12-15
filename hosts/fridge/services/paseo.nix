@@ -1,4 +1,10 @@
-{ self, config, ... }:
+{
+  self,
+  config,
+  lib,
+  pkgs,
+  ...
+}:
 
 {
   imports = [ self.inputs.paseo.nixosModules.paseo ];
@@ -16,6 +22,10 @@
     # replaces ~/.paseo/config.json on each start
     settings =
       let
+        # keep the same account. paseo skips usage reports if it sees -c in the command.
+        codex = pkgs.writeShellScriptBin "codex" ''
+          exec codex -c agents.enabled=false --disable multi_agent_v2 "$@"
+        '';
         paseoTools.disabledTools = [
           # approving permission prompts
           "respond_to_permission"
@@ -38,12 +48,36 @@
       {
         daemon = {
           terminalProfiles = [ ];
+          appendSystemPrompt =
+            let
+              inherit (config.home-manager.users.ali) programs;
+              # agy saves the display label, paseo expects the model id
+              agyModel = lib.toLower (lib.replaceStrings [ " " ] [ "-" ] programs.antigravity-cli.settings.model);
+            in
+            ''
+              ## Subagents
+
+              Call Paseo's create_agent directly with a short title and a self-contained initialPrompt.
+              Omit workspaceId to share the workspace.
+              Default to the models and modes below.
+
+              | provider | settings.modeId |
+              | --- | --- |
+              | codex/${programs.codex.settings.model} | auto-review |
+              | claude/${programs.claude-code.settings.model} | auto |
+              | antigravity/${agyModel} | accept-edits |
+
+              Default to your own provider for most tasks.
+              Use a variety of providers when doing a task where diversity of opinion is helpful (e.g. brainstorming, review).
+              Run independent tasks in parallel and wait for completion notifications instead of polling.
+            '';
           tools.groups = {
             schedules = false;
             changeRequests = false;
           };
         };
         agents.providers = {
+          antigravity = { inherit paseoTools; };
           claude = {
             inherit paseoTools;
             # paseo's subagents and worktrees instead
@@ -53,7 +87,10 @@
               "ExitWorktree"
             ];
           };
-          codex = { inherit paseoTools; };
+          codex = {
+            inherit paseoTools;
+            command = [ "${codex}/bin/codex" ];
+          };
         };
       };
   };
