@@ -42,6 +42,41 @@ test("pull scrollback into the gap after a panel shrinks in kitty", t => {
   assert.ok(!writes.mock.calls.some(call => call.arguments[0].includes("\x1b[3J")))
 })
 
+test("keep the same text in kitty when groups above and below it expand", t => {
+  const terminal = new ProcessTerminal()
+  Object.defineProperties(terminal, { rows: { value: 10 }, columns: { value: 60 } })
+  for (const name of ["start", "stop", "hideCursor", "showCursor"]) t.mock.method(terminal, name, () => {})
+  const writes = t.mock.method(terminal, "write", () => {})
+  const screen = new ChatScreen(terminal, true)
+  const chat = new Transcript(() => screen.requestRender())
+  screen.addChild(chat)
+  screen.start()
+  t.after(() => screen.stop())
+  const tool = callId => chat.tool({
+    type: "tool_call", callId, name: "shell", status: "completed",
+    detail: { type: "shell", command: "echo " + callId, output: "line 1\nline 2" },
+  })
+  tool("above")
+  chat.message("before\nreading here\nafter")
+  tool("below")
+  chat.message("more\n".repeat(20))
+  screen.renderNow()
+  const initial = screen.captureRenderState()
+  const row = initial.previousLines.findIndex(line => line.includes("reading here"))
+  assert.ok(row > 0)
+  let offset = initial.previousViewportTop - row
+  for (const detail of ["calls", "output", "output"]) {
+    screen.keepPosition(chat, offset, () => chat.toggle(detail))
+    const marker = writes.mock.calls.at(-1).arguments[0]
+    const encoded = /^\x1b\]1337;SetUserVar=paseo_chat=(.+)\x07$/.exec(marker)[1]
+    offset = Number(Buffer.from(encoded, "base64").toString())
+    const state = screen.captureRenderState()
+    assert.match(state.previousLines[state.previousViewportTop - offset], /reading here/)
+  }
+  assert.equal(offset, initial.previousViewportTop - row)
+  assert.ok(!writes.mock.calls.some(call => call.arguments[0].includes("\x1b[3J")))
+})
+
 function pasteText(text) {
   editor.handleInput("\x1b[200~" + text + "\x1b[201~")
 }
@@ -204,7 +239,7 @@ test("send multiline prompts to one agent and interrupt a follow-up", async t =>
   press("\x0f")
   assert.match(output(), /pwd · completed/)
   assert.doesNotMatch(output(), /3 test/)
-  press("\x1b[111;6u")
+  press("\x1b]paseo;output;0\x07")
   assert.match(output(), /exit: 0\s+\/tmp/)
   assert.match(output(), /3 test/)
   press("\x1b[111;6u")
@@ -354,7 +389,7 @@ test("send multiline prompts to one agent and interrupt a follow-up", async t =>
   assert.match(output(), /› 2 agents/)
   assert.match(panel(), /2 subagents running/)
   assert.doesNotMatch(panel(), /Cedar/)
-  press("\x13")
+  press("\x1b]paseo;agents;0\x07")
   assert.match(panel(), / Cedar · Opus/)
   assert.match(panel(), /Juniper/)
   assert.doesNotMatch(panel(), /Elsewhere/)

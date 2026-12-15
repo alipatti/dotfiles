@@ -14,6 +14,12 @@ function warn(error: unknown) {
   transcript.message(color.red(clean(String(error))))
 }
 
+function expansionKey(data: string) {
+  if (matchesKey(data, keys.toggleTools)) return "calls"
+  if (matchesKey(data, keys.toolOutput)) return "output"
+  if (matchesKey(data, keys.toggleAgents)) return "agents"
+}
+
 export async function startChat() {
   let session: Session
   let model = initialModel
@@ -256,13 +262,18 @@ export async function startChat() {
 
   function handleKey(data: string) {
     const next = permissions.values().next().value
+    const kitty = /^\x1b\]paseo;(calls|output|agents);(\d{1,9})\x07$/.exec(data)
+    const action = kitty?.[1] ?? expansionKey(data)
     if (data.startsWith("\x1b]5522;")) receiveImage(data)
     else if (picker && !next) picker.handleKey(data)
-    else if (matchesKey(data, keys.toggleTools)) transcript.toggle("calls")
-    else if (matchesKey(data, keys.toolOutput)) transcript.toggle("output")
-    else if (matchesKey(data, keys.toggleAgents) && turn) {
-      turn.spinner.expanded = !turn.spinner.expanded
-      ui.requestRender()
+    else if (action) {
+      ui.keepPosition(transcript, Number(kitty?.[2] ?? 0), () => {
+        if (action === "calls" || action === "output") transcript.toggle(action)
+        else if (turn) {
+          turn.spinner.expanded = !turn.spinner.expanded
+          ui.requestRender()
+        }
+      })
     } else if (matchesKey(data, keys.interrupt)) void interrupt()
     else if (next?.handleKey(data)) return true
     else if (matchesKey(data, keys.pasteImage)) {
