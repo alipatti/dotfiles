@@ -20,10 +20,7 @@ async function starship() {
 }
 
 function percent(value: number) {
-  const text = Math.round(value) + "%"
-  if (value >= 90) return color.red(text)
-  if (value >= 75) return color.yellow(text)
-  return text
+  return Math.round(value) + "%"
 }
 
 function tokens(count: number) {
@@ -45,8 +42,9 @@ function usage(entry: UsageReportEntry) {
   return (summary.length ? summary : windows).flatMap(w => {
     const used = w.usedPct ?? (w.remainingPct == null ? null : 100 - w.remainingPct)
     if (used == null) return []
-    const name = [entry.sourceLabel, w.shortLabel ?? w.label].filter(Boolean).join(" ")
-    const remaining = w.resetsAt ? color.dim(` (${reset(w.resetsAt)})`) : ""
+    const label = w.shortLabel ?? w.label
+    const name = label && label !== "5h" && label !== "wk" ? `${entry.sourceLabel} ${label}` : entry.sourceLabel
+    const remaining = w.resetsAt ? ` (${reset(w.resetsAt)})` : ""
     return [`${name} ${percent(used)}${remaining}`]
   })
 }
@@ -69,7 +67,7 @@ export class Status extends Text {
     const agent = [`󰚩 ${this.model}`, this.context].filter(Boolean).join(" | ")
     const combined = [agent, limits].filter(Boolean).join(" | ")
     const info = visibleWidth(combined) <= width - 4 ? [combined] : [agent, limits]
-    this.setText([this.prompt, ...info].filter(Boolean).join("\n"))
+    this.setText([this.prompt, ...info.map(line => color.dim(line))].filter(Boolean).join("\n"))
     return super.render(width)
   }
 

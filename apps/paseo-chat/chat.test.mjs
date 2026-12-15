@@ -63,7 +63,7 @@ test("send multiline prompts to one agent and interrupt a follow-up", async t =>
   await setImmediate()
   assert.deepEqual(sent, ["a\nb"])
   const footer = () => stripTerminalSequences(status.render(120).join("\n"))
-  assert.match(footer(), /Claude 5h 17%/)
+  assert.match(footer(), /Claude 17%/)
   assert.doesNotMatch(footer(), /Other/)
   const lastUsage = { contextWindowUsedTokens: 168000, contextWindowMaxTokens: 258400 }
   agentUpdate({ type: "agent_update", payload: { kind: "upsert", agent: { id: "test", model: "Gemini", lastUsage } } })
@@ -71,7 +71,14 @@ test("send multiline prompts to one agent and interrupt a follow-up", async t =>
   const updated = structuredClone(report)
   updated.report.windows[0].usedPct = 22
   usageUpdate({ type: "status", payload: { status: "usage_report_changed", report: updated } })
-  assert.match(footer(), /Claude 5h 22%/)
+  assert.match(footer(), /Claude 22%/)
+  const weekly = {
+    ...report, id: "weekly", sourceId: "codex", sourceLabel: "Codex",
+    report: { status: "available", windows: [{ id: "week", label: "Weekly", shortLabel: "wk", usedPct: 95 }] },
+  }
+  usageUpdate({ type: "status", payload: { status: "usage_report_changed", report: weekly } })
+  assert.match(status.render(120).join("\n"), /\x1b\[2m.*Gemini.*Claude 22% \| Codex 95%\x1b\[22m/)
+  assert.match(status.render(48).join("\n"), /\x1b\[2mClaude 22% \| Codex 95%\x1b\[22m/)
   const lines = transcript.render(80)
   assert.deepEqual(lines.map(line => stripTerminalSequences(line).trimEnd()), ["", "❯ a", "  b"])
   for (const line of lines.slice(1)) {
