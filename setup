@@ -70,18 +70,43 @@ else
         "$generation/activate" &&
         nix-collect-garbage -d'
 
-    # login shells enter the chroot and start fish. this has to be a real file:
-    # anything home-manager writes is a symlink into /nix, which doesn't exist
-    # until the chroot is entered
-    if ! grep -q NIX_CHROOT ~/.bash_profile 2>/dev/null; then
-        cat >>~/.bash_profile <<EOF
-
-# enter the nix chroot (see ~/.dotfiles/setup). interactive logins only, so
-# scp and batch jobs keep the plain system shell
-if [ -z "\$NIX_CHROOT" ] && [[ \$- == *i* ]]; then
-    export NIX_CHROOT=1
-    exec $chroot $store ~/.nix-profile/bin/fish -l
-fi
-EOF
+    # keep the hook outside /nix so bash still works if the store goes away
+    profile=$(realpath -m ~/.bash_profile)
+    if [ ! -e "$profile" ]; then touch "$profile"; fi
+    tmp=$(mktemp "$profile.XXXXXX")
+    trap 'rm -f "$tmp"' EXIT
+    hook=$(cat <<'EOF'
+# >>> dotfiles: cluster login >>>
+if [[ $- == *i* && -z ${NIX_CHROOT:-} ]]; then
+    if NIX_CHROOT=1 "$HOME/.local/bin/nix-user-chroot" "$HOME/.cache/nix" "$HOME/.nix-profile/bin/fish" -l; then
+        exit
     fi
+    echo "nix chroot or fish exited unsuccessfully, staying in bash" >&2
+fi
+# <<< dotfiles: cluster login <<<
+EOF
+)
+    # replace the old unfenced hook on the first upgrade
+    HOOK="$hook" awk '
+        BEGIN { hook = ENVIRON["HOOK"] }
+        /^# >>> dotfiles: cluster login >>>$/ { end = "# <<< dotfiles: cluster login <<<" }
+        $0 == "# enter the nix chroot (see ~/.dotfiles/setup). interactive logins only, so" { end = "fi" }
+        end {
+            if ($0 == end) {
+                if (!installed++) print hook
+                end = ""
+            }
+            next
+        }
+        { print }
+        END {
+            if (end) {
+                print "incomplete login hook in ~/.bash_profile" > "/dev/stderr"
+                exit 1
+            }
+            if (!installed) print hook
+        }
+    ' "$profile" > "$tmp"
+    chmod --reference="$profile" "$tmp"
+    mv "$tmp" "$profile"
 fi
