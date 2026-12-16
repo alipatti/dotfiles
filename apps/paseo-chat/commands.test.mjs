@@ -2,8 +2,9 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 import { setImmediate } from "node:timers/promises"
 import { setKittyProtocolActive, stripTerminalSequences } from "@earendil-works/pi-tui"
+import { PARENT_AGENT_ID_LABEL } from "@getpaseo/protocol/agent-labels"
 import { api, daemon } from "./daemon.ts"
-import { activity, createPicker, editor, status, transcript, ui } from "./ui.ts"
+import { activity, composer, createPicker, editor, status, transcript, ui } from "./ui.ts"
 
 test("stop arrows and control keys at the first and last choices", () => {
   const items = ["a", "b", "c"].map(value => ({ value, label: value }))
@@ -22,8 +23,8 @@ test("stop arrows and control keys at the first and last choices", () => {
   check(["j", "k"], "b")
 })
 
-test("complete commands, change models, compact, and start a fresh chat", async t => {
-  let press, receive
+async function startTerminal(t, args = []) {
+  let press
   const release = t.mock.fn(async () => {})
   const observe = () => ({ subscribe() {}, ready: Promise.resolve(), release })
   t.mock.method(api, "observeEvents", observe)
@@ -35,6 +36,21 @@ test("complete commands, change models, compact, and start a fresh chat", async 
   t.mock.method(ui.terminal, "stop", () => {})
   t.mock.method(ui.terminal, "write", () => {})
   t.mock.method(status, "refreshPrompt", async () => {})
+  setKittyProtocolActive(true)
+  const { startChat } = await import("./chat.ts")
+  await startChat(args)
+  t.after(() => { editor.setText(""); press("\x04") })
+  const render = view => stripTerminalSequences(view.render(100).join("\n"))
+  const submit = async text => {
+    if (text) editor.setText(text)
+    press("\x1b[13;5u")
+    await setImmediate()
+  }
+  return { press, render, submit, release }
+}
+
+test("complete commands, change models, compact, and start a fresh chat", async t => {
+  let receive
   const catalog = t.mock.method(daemon, "listCommands", async ({ agentId }) => ({
     commands: [
       { name: "compact", kind: "command" },
@@ -63,16 +79,7 @@ test("complete commands, change models, compact, and start a fresh chat", async 
     send,
   }))
   t.mock.method(api.workspaces, "create", async () => ({ agents: { create } }))
-  setKittyProtocolActive(true)
-  const { startChat } = await import("./chat.ts")
-  await startChat()
-  t.after(() => { editor.setText(""); press("\x04") })
-  const render = view => stripTerminalSequences(view.render(100).join("\n"))
-  const submit = async text => {
-    if (text) editor.setText(text)
-    press("\x1b[13;5u")
-    await setImmediate()
-  }
+  const { press, render, submit, release } = await startTerminal(t)
   const choose = async (index = 0) => {
     for (let i = 0; i < index; i++) press("\x1b[B")
     press("\r")
@@ -100,13 +107,17 @@ test("complete commands, change models, compact, and start a fresh chat", async 
 
   press("/")
   await t.waitFor(() => assert.ok(editor.isShowingAutocomplete()))
-  for (const command of ["model", "clear", "compact", "review"]) assert.ok(render(editor).includes(command))
+  for (const command of ["model", "clear", "resume", "compact", "review"]) assert.ok(render(editor).includes(command))
   assert.doesNotMatch(render(editor), /goal|help|exit/)
   assert.equal(catalog.mock.calls[0].arguments[0].draftConfig.provider, "codex")
-  press("r")
-  press("e")
-  press("v")
-  await t.waitFor(() => assert.ok(editor.isShowingAutocomplete()))
+  const height = ui.render(100).length
+  for (const key of "rev") {
+    press(key)
+    assert.equal(ui.render(100).length, height)
+    await setImmediate()
+    assert.equal(ui.render(100).length, height)
+  }
+  assert.doesNotMatch(render(editor), /resume/)
   press("\t")
   assert.equal(editor.getText(), "/review ")
   press("\x1b[200~the changes\x1b[201~")
@@ -184,4 +195,116 @@ test("complete commands, change models, compact, and start a fresh chat", async 
   assert.equal(create.mock.calls[1].arguments[0].config.provider, "antigravity/second")
   assert.equal(send.mock.calls.at(-1).arguments[0], "fresh")
   receive({ type: "turn_completed" })
+})
+
+test("continue and resume use Paseo history and send to the selected agent", async t => {
+  const create = t.mock.method(api.workspaces, "create", assert.fail)
+  const change = t.mock.method(daemon, "switchAgentProvider", assert.fail)
+  const date = new Date().toISOString()
+  const latest = {
+    id: "latest", title: "Recent chat", updatedAt: date, lastUserMessageAt: date,
+    provider: "claude", model: "my-model", thinkingOptionId: "high", pendingPermissions: [],
+    lastUsage: { contextWindowUsedTokens: 40, contextWindowMaxTokens: 100 },
+  }
+  const older = { ...latest, id: "older", title: "Older chat", provider: "codex", model: "older-model" }
+  const child = { ...latest, id: "child", labels: { [PARENT_AGENT_ID_LABEL]: latest.id } }
+  const list = t.mock.method(api.agents, "list", async ({ page }) => page.cursor
+    ? { entries: [{ agent: latest }, { agent: older, project: { workspaceName: "Sidebar title" } }], pageInfo: { nextCursor: null } }
+    : { entries: [{ agent: child }], pageInfo: { nextCursor: "more" } })
+  const send = t.mock.fn(async () => {})
+  const unsubscribed = []
+  let receive
+  const refetch = t.mock.fn(async agent => {
+    const question = { type: "user_message", text: agent.id + " question" }
+    const reply = { type: "assistant_message", text: "reply" }
+    receive({ type: "timeline", item: reply }, 2)
+    receive({ type: "timeline", item: { ...reply, text: " continued" } }, 3)
+    return { agent: { ...agent, status: "running" }, entries: [{ item: question }, { item: reply }], endCursor: { seq: 2 } }
+  })
+  t.mock.method(api.agents, "ref", agent => ({
+    id: agent.id,
+    send: text => send(agent.id, text),
+    timeline: {
+      subscribe(handler) {
+        receive = (event, seq) => handler({ agentId: agent.id, event, seq })
+        return Object.assign(() => unsubscribed.push(agent.id), { ready: Promise.resolve() })
+      },
+      refetch: () => refetch(agent),
+    },
+  }))
+  const { press, render, submit } = await startTerminal(t, ["--continue"])
+  const [options] = list.mock.calls[0].arguments
+  assert.deepEqual(options.filter, { cwd: process.cwd(), includeArchived: false })
+  assert.deepEqual(options.sort, [{ key: "updated_at", direction: "desc" }])
+  assert.match(render(status), /my-model high 40%/)
+  assert.match(render(transcript), /latest question/)
+  assert.match(render(transcript), /reply continued/)
+  assert.equal(render(transcript).match(/reply/g).length, 1)
+  assert.equal(send.mock.callCount(), 0)
+  assert.equal(editor.disableSubmit, true)
+  receive({ type: "turn_completed" })
+  await submit("/resume")
+  assert.match(render(activity), /Sidebar title/)
+  assert.doesNotMatch(render(activity), /Recent chat|Older chat/)
+  press("\x03")
+  await setImmediate()
+  assert.deepEqual(unsubscribed, [])
+
+  const latestEvent = receive
+  refetch.mock.mockImplementationOnce(async () => { throw new Error("history unavailable") })
+  await submit("/resume")
+  press("\r")
+  await setImmediate()
+  assert.deepEqual(unsubscribed, ["older"])
+  assert.match(render(transcript), /history unavailable/)
+  await submit("follow up")
+  assert.deepEqual(send.mock.calls[0].arguments, ["latest", "follow up"])
+  latestEvent({ type: "turn_completed" })
+
+  await submit("/resume")
+  press("\r")
+  await setImmediate()
+  assert.deepEqual(unsubscribed, ["older", "latest"])
+  assert.match(render(transcript), /older question/)
+  assert.doesNotMatch(render(transcript), /latest question/)
+  assert.match(render(status), /older-model/)
+  receive({ type: "turn_completed" })
+  await submit("another prompt")
+  assert.deepEqual(send.mock.calls[1].arguments, ["older", "another prompt"])
+  assert.equal(change.mock.callCount(), 0)
+  assert.equal(create.mock.callCount(), 0)
+  receive({ type: "turn_completed" })
+})
+
+test("continue leaves the composer ready when the folder has no chats", async t => {
+  t.mock.method(api.agents, "list", async () => ({ entries: [], pageInfo: { nextCursor: null } }))
+  const { render } = await startTerminal(t, ["--continue"])
+  assert.match(render(transcript), /No chats in this folder/)
+  assert.equal(editor.disableSubmit, false)
+})
+
+test("resume replaces the composer and keeps the status row steady while scrolling", async t => {
+  const date = new Date(2026, 11, 15, 9, 5).toISOString()
+  const entries = Array.from({ length: 10 }, (_, i) => ({
+    project: { workspaceName: "Chat " + i + " lengthy title".repeat(i) },
+    agent: {
+      id: String(i), title: "Prompt " + i, provider: "codex",
+      model: "model-" + i, updatedAt: date, lastUserMessageAt: date,
+    },
+  }))
+  t.mock.method(api.agents, "list", async () => ({ entries, pageInfo: { nextCursor: null } }))
+  const { press, submit, render } = await startTerminal(t)
+  await submit("/resume")
+  assert.equal(render(composer), "")
+  const height = ui.render(40).length
+  for (let i = 0; i < entries.length; i++) {
+    if (i) press("\x1b[B")
+    assert.equal(ui.render(40).length, height)
+    assert.ok(render(activity).includes("model-" + i))
+    assert.ok(render(activity).includes("→ 2026-12-15 09:05  Chat " + i))
+  }
+  press("\x1b")
+  await setImmediate()
+  assert.equal(render(activity), "")
+  assert.ok(composer.children.includes(editor))
 })

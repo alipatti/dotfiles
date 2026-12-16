@@ -1,12 +1,14 @@
 #!/usr/bin/env node
 import { isKeyRelease, isKeyRepeat, matchesKey } from "@earendil-works/pi-tui"
 import type { PaseoAgentTimelineEvent } from "@getpaseo/client"
+import type { AgentPermissionRequest, AgentTimelineItem } from "@getpaseo/protocol/agent-types"
 import { ImagePaste } from "./clipboard.ts"
 import { initialModel, keys } from "./config.ts"
 import { daemon } from "./daemon.ts"
 import { ModelPicker } from "./model.ts"
 import { Permission } from "./permissions.ts"
-import { mode, Session, target, upload } from "./session.ts"
+import { ChatPicker } from "./resume.ts"
+import { mode, Session, type SessionHandlers, target, upload } from "./session.ts"
 import { clean, color } from "./style.ts"
 import { activity, composer, editor, Spinner, status, transcript, ui } from "./ui.ts"
 
@@ -20,10 +22,10 @@ function expansionKey(data: string) {
   if (matchesKey(data, keys.toggleAgents)) return "agents"
 }
 
-export async function startChat() {
+export async function startChat(args = process.argv.slice(2)) {
   let session: Session
   let model = initialModel
-  let picker: ModelPicker | undefined
+  let picker: ModelPicker | ChatPicker | undefined
   let turn: ReturnType<typeof startTurn> | undefined
   let paste: ImagePaste | undefined
   const permissions = new Map<string, Permission>()
@@ -43,7 +45,7 @@ export async function startChat() {
   function showActivity() {
     const next = permissions.values().next().value
     composer.clear()
-    if (!next?.form) composer.addChild(editor)
+    if (!next?.form && !(picker instanceof ChatPicker)) composer.addChild(editor)
     editor.disableSubmit = Boolean(turn || next || picker)
     activity.clear()
     const panel = next ?? picker ?? turn?.spinner
@@ -101,40 +103,44 @@ export async function startChat() {
     ui.requestRender()
   }
 
+  function showItem(item: AgentTimelineItem) {
+    if (item.type === "assistant_message") {
+      transcript.assistant(item.text, item.messageId)
+    } else if (item.type === "compaction") {
+      transcript.endTurn()
+      if (item.status === "completed") transcript.message(color.dim("✻ Context compacted"))
+      else turn?.spinner.setMessage("Compacting context…")
+    } else if (item.type === "tool_call") {
+      // the provider feed already includes the actual children.
+      if (item.detail.type === "sub_agent" && item.status !== "failed") return
+      transcript.tool(item)
+      turn?.spinner.setMessage(item.status === "running" ? clean(item.name) : "Thinking…")
+    }
+  }
+
+  function requestPermission(agentId: string, request: AgentPermissionRequest) {
+    if (permissions.has(request.id)) return
+    const panel = new Permission(request, async response => {
+      if (permissions.get(request.id) !== panel) return
+      await daemon.respondToPermissionAndWait(agentId, request.id, response)
+      if (permissions.get(request.id) === panel) resolvePermission(request.id)
+    }, () => ui.requestRender())
+    permissions.set(request.id, panel)
+    showActivity()
+  }
+
   function receive({ agentId, event }: PaseoAgentTimelineEvent) {
     switch (event.type) {
       case "turn_started":
         // approving a plan can start a follow-up without a local submission.
         if (!turn) startTurn()
         break
-      case "timeline": {
-        const item = event.item
-        if (item.type === "assistant_message") {
-          transcript.assistant(item.text, item.messageId)
-        } else if (item.type === "compaction") {
-          transcript.endTurn()
-          if (item.status === "completed") transcript.message(color.dim("✻ Context compacted"))
-          else turn?.spinner.setMessage("Compacting context…")
-        } else if (item.type === "tool_call") {
-          // the provider feed already includes the actual children.
-          if (item.detail.type === "sub_agent" && item.status !== "failed") break
-          transcript.tool(item)
-          turn?.spinner.setMessage(item.status === "running" ? clean(item.name) : "Thinking…")
-        }
+      case "timeline":
+        showItem(event.item)
         break
-      }
-      case "permission_requested": {
-        const { request } = event
-        if (permissions.has(request.id)) break
-        const panel = new Permission(request, async response => {
-          if (permissions.get(request.id) !== panel) return
-          await daemon.respondToPermissionAndWait(agentId, request.id, response)
-          if (permissions.get(request.id) === panel) resolvePermission(request.id)
-        }, () => ui.requestRender())
-        permissions.set(request.id, panel)
-        showActivity()
+      case "permission_requested":
+        requestPermission(agentId, event.request)
         break
-      }
       case "permission_resolved":
         resolvePermission(event.requestId)
         break
@@ -157,15 +163,71 @@ export async function startChat() {
     }
   }
 
-  function clearChat() {
+  function clearChat(next = new Session()) {
     paste = undefined
+    turn?.spinner.stop()
+    turn = undefined
+    permissions.clear()
     session?.close()
-    session = new Session()
+    session = next
     transcript.clear()
     editor.clearDraft()
     status.select(model, true)
-    editor.setCommandSource(model)
+    editor.setCommandSource(model, session.agent?.id)
     ui.requestRender()
+  }
+
+  const handlers: SessionHandlers = {
+    receive, warn, watch: id => status.watch(id),
+    child(child) {
+      transcript.tool(child)
+      turn?.spinner.showAgents(session.running.values())
+    },
+  }
+
+  async function resume(latest = false) {
+    const menu = new ChatPicker()
+    picker = menu
+    showActivity()
+    try {
+      const choice = await menu.pick(latest, session.agent?.id)
+      if (!choice) return
+      const next = new Session()
+      // subscribe before reading history so a running reply can't slip through the gap.
+      const pending: PaseoAgentTimelineEvent[] = []
+      const history = await next.resume(choice, menu.signal, {
+        ...handlers,
+        receive: event => session === next ? receive(event) : pending.push(event),
+        child: child => { if (session === next) handlers.child(child) },
+      })
+      const chat = history.agent ?? choice
+      model = {
+        provider: chat.provider, model: chat.runtimeInfo?.model ?? chat.model ?? "default",
+        thinkingOptionId: chat.effectiveThinkingOptionId ?? chat.thinkingOptionId ?? undefined,
+      }
+      clearChat(next)
+      status.updateContext(chat.lastUsage)
+      if (history.hasOlder) transcript.message(color.dim("Showing recent turns"))
+      for (const { item } of history.entries) {
+        if (item.type === "user_message") {
+          transcript.endTurn()
+          transcript.userMessage(item.text || "[Image]")
+        } else showItem(item)
+      }
+      for (const child of next.running.values()) transcript.tool(child)
+      if (chat.status === "running" || chat.activeTurn) startTurn()
+      else transcript.endTurn()
+      for (const request of chat.pendingPermissions) requestPermission(chat.id, request)
+      for (const event of pending) {
+        if ("seq" in event && event.seq != null && history.endCursor && event.seq <= history.endCursor.seq) continue
+        receive(event)
+      }
+    } catch (error) {
+      if (!menu.signal.aborted) warn(error)
+    } finally {
+      picker = undefined
+      showActivity()
+    }
   }
 
   async function chooseModel() {
@@ -207,6 +269,7 @@ export async function startChat() {
     if (!text && !images.length) return
     if (!images.length) {
       if (text === "/clear") return clearChat()
+      if (text === "/resume") return resume()
       if (text === "/model") return chooseModel()
       if (/^\/compact(?:\s|$)/.test(text)) return compact(text)
     }
@@ -218,13 +281,7 @@ export async function startChat() {
     try {
       let agent = session.agent
       if (!agent) {
-        agent = await session.open(text || display, model, signal, {
-          receive, warn, watch: id => status.watch(id),
-          child(child) {
-            transcript.tool(child)
-            turn?.spinner.showAgents(session.running.values())
-          },
-        })
+        agent = await session.open(text || display, model, signal, handlers)
         editor.setCommandSource(model, agent.id)
       }
       const attachments = images.length ? await upload(images, signal) : []
@@ -302,6 +359,7 @@ export async function startChat() {
   stopConnection = daemon.subscribeConnectionStatus(state => {
     if (state.status === "disconnected") exit(state.reason)
   })
+  if (args.includes("--continue")) await resume(true)
 }
 
 if (import.meta.main) await startChat()

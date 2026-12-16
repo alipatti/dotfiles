@@ -30,9 +30,11 @@ class Prompt extends Editor {
   }
 }
 
+const slashCommand = /^\/[^\s/]*$/
 const localCommands = [
   { name: "model", description: "Choose provider, model, and reasoning effort" },
   { name: "clear", description: "Start a fresh conversation" },
+  { name: "resume", description: "Resume a chat in this folder" },
 ]
 
 class ChatCompletions extends CombinedAutocompleteProvider {
@@ -64,10 +66,19 @@ class ChatCompletions extends CombinedAutocompleteProvider {
 
   override async getSuggestions(...args: Parameters<CombinedAutocompleteProvider["getSuggestions"]>) {
     const [lines, row, col] = args
-    const slash = row === 0 && /^\/[^\s/]*$/.test(lines[0].slice(0, col))
+    const slash = row === 0 && slashCommand.test(lines[0].slice(0, col))
     if (slash) await this.providerCommands().catch(() => [])
     const result = await super.getSuggestions(...args)
     return slash || result?.prefix.startsWith("@") ? result : null
+  }
+
+  override applyCompletion(...args: Parameters<CombinedAutocompleteProvider["applyCompletion"]>) {
+    const [lines, cursorLine, cursorCol, , prefix] = args
+    // a tab or click can arrive before the new slash matches.
+    if (prefix.startsWith("/") && lines[cursorLine].slice(0, cursorCol) !== prefix) {
+      return { lines, cursorLine, cursorCol }
+    }
+    return super.applyCompletion(...args)
   }
 }
 
@@ -123,13 +134,26 @@ class ChatPrompt extends Prompt {
     this.setAutocompleteProvider(this.completions)
     // pi-tui builds its own list for each new set of suggestions.
     const createList = this["createAutocompleteList"].bind(this)
-    this["createAutocompleteList"] = (prefix: string, items: SelectItem[]) =>
-      preventWrap(createList(prefix, items), items)
+    let menuHeight = 0
+    this["createAutocompleteList"] = (prefix: string, items: SelectItem[]) => {
+      const list = preventWrap(createList(prefix, items), items)
+      if (!slashCommand.test(prefix)) return list
+      // keep the status line in place as the list narrows.
+      if (!this.isShowingAutocomplete()) menuHeight = 0
+      const render = list.render.bind(list)
+      list.render = width => {
+        const lines = render(width)
+        menuHeight = Math.max(menuHeight, lines.length)
+        while (lines.length < menuHeight) lines.push("")
+        return lines
+      }
+      return list
+    }
     let lastPaste: { raw: string, line: number, col: number } | undefined
-    // clear stale matches before tab can replace the wrong prefix during a new search.
-    this.onChange = () => {
+    this.onChange = text => {
       lastPaste = undefined
-      if (this.isShowingAutocomplete()) this.setAutocompleteProvider(this.completions)
+      // let pi-tui replace slash matches in place. clear stale path matches before tab.
+      if (this.isShowingAutocomplete() && !slashCommand.test(text)) this.setAutocompleteProvider(this.completions)
     }
     // hook complete bracketed pastes so pi-tui still handles buffering and filtering.
     const paste = this["handlePaste"].bind(this)

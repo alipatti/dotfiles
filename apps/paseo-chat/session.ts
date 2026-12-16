@@ -1,9 +1,9 @@
-import type { PaseoAgentHandle, PaseoAgentTimelineEvent, PaseoWorkspaceHandle } from "@getpaseo/client"
+import type { PaseoAgent, PaseoAgentHandle, PaseoAgentTimelineEvent, PaseoWorkspaceHandle } from "@getpaseo/client"
 import type { Model } from "./config.ts"
 import { api, daemon } from "./daemon.ts"
 import { watchSubagents, type Subagent } from "./subagents.ts"
 
-type Handlers = {
+export type SessionHandlers = {
   receive: (event: PaseoAgentTimelineEvent) => void
   child: (agent: Subagent) => void
   warn: (message: string) => void
@@ -18,6 +18,7 @@ export function target(model: Model) {
 export class Session {
   private workspace?: PaseoWorkspaceHandle
   private unsubscribe?: () => void
+  private stopStatus?: () => void
   private created?: PaseoAgentHandle
   provider?: string
   readonly running = new Map<string, Subagent>()
@@ -25,6 +26,8 @@ export class Session {
   close() {
     this.unsubscribe?.()
     this.unsubscribe = undefined
+    this.stopStatus?.()
+    this.stopStatus = undefined
   }
 
   async configure(choice: Model) {
@@ -36,7 +39,7 @@ export class Session {
     return notice?.message
   }
 
-  async open(prompt: string, model: Model, signal: AbortSignal, handlers: Handlers) {
+  async open(prompt: string, model: Model, signal: AbortSignal, handlers: SessionHandlers) {
     this.workspace ??= await api.workspaces.create({
       source: { kind: "directory", path: process.cwd() },
       firstAgentContext: { prompt },
@@ -48,7 +51,29 @@ export class Session {
       })
       this.provider = model.provider
     }
-    const agent = this.created
+    await this.attach(this.created, signal, handlers)
+    this.stopStatus = handlers.watch(this.created.id)
+    return this.created
+  }
+
+  async resume(chat: PaseoAgent, signal: AbortSignal, handlers: SessionHandlers) {
+    this.created = api.agents.ref(chat)
+    await this.attach(this.created, signal, handlers)
+    try {
+      const history = await this.created.timeline.refetch({
+        direction: "tail", projection: "projected", limit: 100, wholeTurns: true,
+      })
+      signal.throwIfAborted()
+      this.provider = history.agent?.provider ?? chat.provider
+      this.stopStatus = handlers.watch(chat.id)
+      return history
+    } catch (error) {
+      this.close()
+      throw error
+    }
+  }
+
+  private async attach(agent: PaseoAgentHandle, signal: AbortSignal, handlers: SessionHandlers) {
     signal.throwIfAborted()
     const stopChildren = await watchSubagents(agent.id, this.running, handlers.child, handlers.warn)
     let timeline: ReturnType<PaseoAgentHandle["timeline"]["subscribe"]> | undefined
@@ -60,13 +85,10 @@ export class Session {
       })
       await timeline.ready
       signal.throwIfAborted()
-      const stopStatus = handlers.watch(agent.id)
       this.unsubscribe = () => {
         timeline?.()
         stopChildren()
-        stopStatus()
       }
-      return agent
     } catch (error) {
       timeline?.()
       stopChildren()
