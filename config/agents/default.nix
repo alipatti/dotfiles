@@ -7,6 +7,19 @@
 let
   inherit (config.lib.dotfiles) link;
 
+  # mirror claude's explicit-only flag for codex
+  skills = pkgs.runCommand "agent-skills" { } ''
+    cp -r ${./skills} "$out"
+    chmod -R u+w "$out"
+    for skill in "$out"/*; do
+      [ -f "$skill/SKILL.md" ] || continue
+      if sed -n '1,/^---$/p' "$skill/SKILL.md" | grep -qx 'disable-model-invocation: true'; then
+        mkdir -p "$skill/agents"
+        printf 'policy:\n  allow_implicit_invocation: false\n' > "$skill/agents/openai.yaml"
+      fi
+    done
+  '';
+
   # hosts claude code may reach, both from the sandbox and through WebFetch
   allowedDomains = [
     "pypi.org"
@@ -203,7 +216,7 @@ in
 
   home.file = {
     ".claude/CLAUDE.md".source = link ./agents.md;
-    ".claude/skills".source = link ./skills;
+    ".claude/skills".source = skills;
     # enter inserts a newline and ctrl+enter takes over enter's default
     # submit, which queues mid-turn instead of interrupting like sendNow
     ".claude/keybindings.json".text = builtins.toJSON {
@@ -222,7 +235,7 @@ in
     ".codex/AGENTS.md".source = link ./agents.md;
     # written as a real file by home.activation.codexConfig instead
     ".codex/config.toml".enable = false;
-    ".codex/skills".source = link ./skills;
+    ".codex/skills".source = skills;
   };
 
   # write the generated codex config as a mutable file, keeping the project
