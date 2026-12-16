@@ -1,7 +1,7 @@
-# software written here. the flake exposes these as `packages` and through
-# `overlays.default`, so modules install them as pkgs.<name>
+# software written here, as an overlay so modules install them as pkgs.<name>.
+# hosts/shared.nix and home/cluster.nix add it
 
-pkgs:
+pkgs: _:
 let
   pythonTool = pkgs.callPackage ./python-tool.nix { };
 in

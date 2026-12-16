@@ -41,21 +41,12 @@
       # nix fmt
       formatter = forEachSystem (pkgs: pkgs.nixfmt-tree);
 
-      # software written here (./apps), as pkgs.<name> through the overlay
-      overlays.default = final: prev: import ./apps final;
-      packages = forEachSystem (pkgs: import ./apps pkgs);
-
-      # nix flake check builds the apps and evaluates every host and cluster
+      # nix flake check builds every host and cluster
       checks = {
-        aarch64-darwin = self.packages.aarch64-darwin // {
-          macbook = self.darwinConfigurations.macbook.system;
+        aarch64-darwin.macbook = self.darwinConfigurations.macbook.system;
+        x86_64-linux = nixpkgs.lib.mapAttrs (_: c: c.activationPackage) self.homeConfigurations // {
+          fridge = self.nixosConfigurations.fridge.config.system.build.toplevel;
         };
-        x86_64-linux =
-          self.packages.x86_64-linux
-          // nixpkgs.lib.mapAttrs (_: c: c.activationPackage) self.homeConfigurations
-          // {
-            fridge = self.nixosConfigurations.fridge.config.system.build.toplevel;
-          };
         aarch64-linux.pi = self.nixosConfigurations.pi.config.system.build.toplevel;
       };
 
@@ -86,11 +77,8 @@
       homeConfigurations = nixpkgs.lib.mapAttrs (
         _: home:
         home-manager.lib.homeManagerConfiguration {
-          pkgs = import nixpkgs {
-            system = "x86_64-linux";
-            config.allowUnfree = true;
-            overlays = [ self.overlays.default ];
-          };
+          pkgs = nixpkgs.legacyPackages.x86_64-linux;
+          extraSpecialArgs = { inherit self; };
           modules = [
             ./home
             cluster.module

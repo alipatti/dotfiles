@@ -2,9 +2,10 @@
 
 {
   nixpkgs.config.allowUnfree = true;
-  nixpkgs.overlays = [ self.overlays.default ];
+  nixpkgs.overlays = [ (import ../apps) ];
 
   home-manager.useGlobalPkgs = true;
+  home-manager.extraSpecialArgs = { inherit self; };
   home-manager.useUserPackages = true;
   # move files home-manager wants to own out of the way instead of failing
   home-manager.backupFileExtension = "bak";

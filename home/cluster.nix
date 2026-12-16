@@ -30,6 +30,9 @@
         ../config/viewer.nix
       ];
 
+      nixpkgs.config.allowUnfree = true;
+      nixpkgs.overlays = [ (import ../apps) ];
+
       # macos has its own. fridge gets it from linux.nix
       home.packages = [ pkgs.trashy ];
 

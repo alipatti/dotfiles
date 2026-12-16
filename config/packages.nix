@@ -3,8 +3,6 @@
 
 { pkgs, ... }:
 {
-  imports = [ ../apps/paseo-chat ];
-
   home.packages = with pkgs; [
     # command line tools
     ripgrep-all # search pdfs & more
