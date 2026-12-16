@@ -3,7 +3,7 @@ import { type Container, TuiMainScreen, type TuiStopOptions } from "@earendil-wo
 const beam = "\x1b[6 q"
 const defaultCursor = "\x1b[0 q"
 
-// config/kitty/paseo.py reads the offset after kitty has processed the redraw.
+// the kitty watcher in default.nix reads the offset after the redraw.
 function kittyChat(value?: string) {
   const encoded = value === undefined ? "" : "=" + Buffer.from(value).toString("base64")
   return `\x1b]1337;SetUserVar=paseo_chat${encoded}\x07`

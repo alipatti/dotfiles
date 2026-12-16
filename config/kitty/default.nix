@@ -5,7 +5,6 @@
 let
   isDarwin = pkgs.stdenv.hostPlatform.isDarwin;
   split = "${./split.py}";
-  paseo = "${./paseo.py}";
 in
 {
   # loaded by tab_bar_style = "custom"
@@ -83,14 +82,6 @@ in
     // lib.optionalAttrs (!isDarwin) {
       hide_window_decorations = true;
     };
-
-    # capture the native scroll offset before an expansion key reaches paseo.
-    extraConfig = ''
-      watcher ${paseo}
-      map --when-focus-on var:paseo_chat ctrl+o kitten ${paseo} calls
-      map --when-focus-on var:paseo_chat ctrl+shift+o kitten ${paseo} output
-      map --when-focus-on var:paseo_chat ctrl+s kitten ${paseo} agents
-    '';
 
     keybindings = {
       "ctrl+;" = "toggle_layout stack";
