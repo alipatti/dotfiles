@@ -3,7 +3,7 @@ import { type Container, TuiMainScreen, type TuiStopOptions } from "@earendil-wo
 const beam = "\x1b[6 q"
 const defaultCursor = "\x1b[0 q"
 
-// the kitty watcher in default.nix reads the offset after the redraw.
+// the kitty watcher in ../paseo.py reads the offset after the redraw.
 function kittyChat(value?: string) {
   const encoded = value === undefined ? "" : "=" + Buffer.from(value).toString("base64")
   return `\x1b]1337;SetUserVar=paseo_chat${encoded}\x07`
@@ -22,14 +22,12 @@ export class ChatScreen extends TuiMainScreen {
   }
 
   keepPosition(transcript: Container, offset: number, toggle: () => void) {
-    if (!offset) return toggle()
-
     // only the expansion keys change the layout here. keep the first visible
     // block and the line within it, clamping to its header if it collapses.
     const height = (index: number) => transcript.children[index].render(this.terminal.columns).length
     let line = this.bottom - offset
     let index = 0
-    while (index < transcript.children.length) {
+    while (offset && index < transcript.children.length) {
       const rows = height(index)
       if (line < rows) break
       line -= rows
@@ -39,6 +37,7 @@ export class ChatScreen extends TuiMainScreen {
     toggle()
     this.rewindChat()
     this.renderNow()
+    if (!offset) return
 
     if (index < transcript.children.length) line = Math.min(line, height(index) - 1)
     for (let i = 0; i < index; i++) line += height(i)

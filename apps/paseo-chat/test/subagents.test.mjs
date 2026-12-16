@@ -1,8 +1,8 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import { setImmediate } from "node:timers/promises"
-import { api, daemon } from "./daemon.ts"
-import { watchSubagents } from "./subagents.ts"
+import { api, daemon } from "../src/daemon.ts"
+import { watchSubagents } from "../src/subagents.ts"
 
 test("deny each managed child request once, including pending requests at startup", async t => {
   let observer
@@ -39,4 +39,22 @@ test("deny each managed child request once, including pending requests at startu
   assert.match(warn.mock.calls[0].arguments[0], /Plan.*Check files.*Rejected/)
   close()
   assert.equal(release.mock.callCount(), 2)
+})
+
+test("a late provider snapshot cannot revive a removed child", async t => {
+  let observer
+  const observation = { subscribe() {}, ready: Promise.resolve(), release() {} }
+  t.mock.method(daemon, "observeAgents", () => observation)
+  t.mock.method(api, "observeEvents", () => ({ ...observation, subscribe(handler) { observer = handler } }))
+  t.mock.method(daemon, "listProviderSubagents", async parentAgentId => {
+    observer.update({
+      type: "agent.provider_subagents.update",
+      payload: { kind: "remove", parentAgentId, subagentId: "gone" },
+    })
+    return { subagents: ["gone", "live"].map(id => ({ id, status: "running" })) }
+  })
+  const active = new Map()
+  const close = await watchSubagents("parent", active, () => {}, assert.fail, true)
+  assert.deepEqual([...active.keys()], ["live"])
+  close()
 })

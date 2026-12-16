@@ -15,6 +15,12 @@ export function target(model: Model) {
   return model.provider + "/" + model.model
 }
 
+export function recentHistory(agent: PaseoAgentHandle) {
+  return agent.timeline.refetch({
+    direction: "tail", projection: "projected", limit: 100, wholeTurns: true,
+  })
+}
+
 // one session per conversation. keep each successful step if the next one fails.
 export class Session {
   private workspace?: PaseoWorkspaceHandle
@@ -53,18 +59,16 @@ export class Session {
       })
       this.provider = model.provider
     }
-    await this.attach(this.created, signal, handlers)
+    await this.attach(this.created, signal, handlers, false)
     this.stopStatus = handlers.watch(this.created.id)
     return this.created
   }
 
   async resume(chat: PaseoAgent, signal: AbortSignal, handlers: SessionHandlers) {
     this.created = api.agents.ref(chat)
-    await this.attach(this.created, signal, handlers)
+    await this.attach(this.created, signal, handlers, true)
     try {
-      const history = await this.created.timeline.refetch({
-        direction: "tail", projection: "projected", limit: 100, wholeTurns: true,
-      })
+      const history = await recentHistory(this.created)
       signal.throwIfAborted()
       this.provider = history.agent?.provider ?? chat.provider
       this.stopStatus = handlers.watch(chat.id)
@@ -75,9 +79,9 @@ export class Session {
     }
   }
 
-  private async attach(agent: PaseoAgentHandle, signal: AbortSignal, handlers: SessionHandlers) {
+  private async attach(agent: PaseoAgentHandle, signal: AbortSignal, handlers: SessionHandlers, resuming: boolean) {
     signal.throwIfAborted()
-    const stopChildren = await watchSubagents(agent.id, this.running, handlers.child, handlers.warn)
+    const stopChildren = await watchSubagents(agent.id, this.running, handlers.child, handlers.warn, resuming)
     let timeline: ReturnType<PaseoAgentHandle["timeline"]["subscribe"]> | undefined
     try {
       signal.throwIfAborted()

@@ -9,7 +9,7 @@ import { daemon } from "./daemon.ts"
 import { ModelPicker } from "./model.ts"
 import { Permission } from "./permissions.ts"
 import { ChatPicker } from "./resume.ts"
-import { mode, Session, type SessionHandlers, target, upload } from "./session.ts"
+import { mode, recentHistory, Session, type SessionHandlers, target, upload } from "./session.ts"
 import { clean, color } from "./style.ts"
 import { activity, composer, editor, queueLines, Spinner, status, transcript, ui } from "./ui.ts"
 
@@ -30,6 +30,7 @@ export async function startChat({ resumeLatest = false, prompt = "" } = {}) {
   let turn: ReturnType<typeof startTurn> | undefined
   let paste: ImagePaste | undefined
   let followUp: AbortController | undefined
+  let refreshing: PaseoAgentTimelineEvent[] | undefined
   let withdrawing = false
   const permissions = new Map<string, Permission>()
 
@@ -52,7 +53,7 @@ export async function startChat({ resumeLatest = false, prompt = "" } = {}) {
       composer.addChild({ render: width => queueLines(session.queue, width), invalidate() {} })
       composer.addChild(editor)
     }
-    editor.disableSubmit = Boolean(turn?.preparation || followUp || withdrawing || next || picker)
+    editor.disableSubmit = Boolean(turn?.preparation || refreshing || followUp || withdrawing || next || picker)
     activity.clear()
     const panel = next ?? picker ?? turn?.spinner
     if (panel) activity.addChild(panel)
@@ -141,8 +142,36 @@ export async function startChat({ resumeLatest = false, prompt = "" } = {}) {
     showActivity()
   }
 
-  function receive({ agentId, event }: PaseoAgentTimelineEvent) {
+  async function refreshHistory() {
+    const agent = session.agent
+    if (!agent) return
+    const pending: PaseoAgentTimelineEvent[] = []
+    refreshing = pending
+    showActivity()
+    try {
+      const history = await recentHistory(agent)
+      if (session.agent !== agent) return
+      refreshing = undefined
+      transcript.clear()
+      showHistory(history, pending)
+      showActivity()
+    } catch (error) {
+      if (session.agent === agent) exit(error)
+    }
+  }
+
+  function receive(message: PaseoAgentTimelineEvent) {
+    if (refreshing) {
+      refreshing.push(message)
+      return
+    }
+    const { agentId, event } = message
     switch (event.type) {
+      case "replacement":
+      case "rewind":
+      case "subscription_restored":
+        void refreshHistory()
+        break
       case "turn_started":
         // approving a plan can start a follow-up without a local submission.
         if (!turn) startTurn()
@@ -177,6 +206,7 @@ export async function startChat({ resumeLatest = false, prompt = "" } = {}) {
 
   function clearChat(next = new Session()) {
     paste = undefined
+    refreshing = undefined
     turn?.spinner.stop()
     turn = undefined
     permissions.clear()
@@ -195,6 +225,36 @@ export async function startChat({ resumeLatest = false, prompt = "" } = {}) {
       transcript.tool(child)
       turn?.spinner.showAgents(session.running.values())
     },
+  }
+
+  function showHistory(
+    history: Awaited<ReturnType<typeof recentHistory>>,
+    pending: PaseoAgentTimelineEvent[],
+    chat = history.agent,
+  ) {
+    if (history.hasOlder) transcript.message(color.dim("Showing recent turns"))
+    for (const { item } of history.entries) {
+      if (item.type === "user_message") transcript.endTurn()
+      showItem(item)
+    }
+    if (chat) {
+      status.updateContext(chat.lastUsage)
+      permissions.clear()
+      if (chat.status === "running" || chat.activeTurn) {
+        if (!turn) startTurn()
+      } else {
+        turn?.spinner.stop()
+        turn = undefined
+        transcript.endTurn()
+      }
+      for (const request of chat.pendingPermissions) requestPermission(chat.id, request)
+    }
+    const cursor = history.endCursor
+    for (const event of pending) {
+      if ("seq" in event && event.seq != null && cursor && event.epoch === cursor.epoch && event.seq <= cursor.seq) continue
+      receive(event)
+    }
+    for (const child of session.running.values()) transcript.tool(child)
   }
 
   async function resume(latest = false) {
@@ -219,20 +279,7 @@ export async function startChat({ resumeLatest = false, prompt = "" } = {}) {
         thinkingOptionId: chat.effectiveThinkingOptionId ?? chat.thinkingOptionId ?? undefined,
       }
       clearChat(next)
-      status.updateContext(chat.lastUsage)
-      if (history.hasOlder) transcript.message(color.dim("Showing recent turns"))
-      for (const { item } of history.entries) {
-        if (item.type === "user_message") transcript.endTurn()
-        showItem(item)
-      }
-      for (const child of next.running.values()) transcript.tool(child)
-      if (chat.status === "running" || chat.activeTurn) startTurn()
-      else transcript.endTurn()
-      for (const request of chat.pendingPermissions) requestPermission(chat.id, request)
-      for (const event of pending) {
-        if ("seq" in event && event.seq != null && history.endCursor && event.seq <= history.endCursor.seq) continue
-        receive(event)
-      }
+      showHistory(history, pending, chat)
     } catch (error) {
       if (!menu.signal.aborted) warn(error)
     } finally {
@@ -339,7 +386,10 @@ export async function startChat({ resumeLatest = false, prompt = "" } = {}) {
     } catch (error) {
       if (turn !== current) return
       if (signal.aborted) transcript.message(color.dim("Interrupted"))
-      else warn(error)
+      else {
+        restore()
+        warn(error)
+      }
       finish()
     }
   }
@@ -377,7 +427,7 @@ export async function startChat({ resumeLatest = false, prompt = "" } = {}) {
     stopInput()
     stopConnection?.()
     editor.onSubmit = undefined
-    status.stop()
+    stopStatus()
     ui.stop()
     void daemon.close()
     if (error) console.error("Paseo disconnected", clean(String(error)))
@@ -436,7 +486,7 @@ export async function startChat({ resumeLatest = false, prompt = "" } = {}) {
     if (!isKeyRelease(data) && handleKey(data)) return { consume: true }
   })
   ui.start()
-  status.start()
+  const stopStatus = status.start()
   let stopConnection: (() => void) | undefined
   stopConnection = daemon.subscribeConnectionStatus(state => {
     if (state.status === "disconnected") exit(state.reason)

@@ -3,7 +3,8 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
-import { setKittyProtocolActive, stripTerminalSequences } from "@earendil-works/pi-tui"
+import { stripTerminalSequences } from "@earendil-works/pi-tui"
+import { mockTerminal } from "./terminal.mjs"
 
 test("complete @ paths from the chat working directory with tab", async t => {
   const cwd = process.cwd()
@@ -20,13 +21,10 @@ test("complete @ paths from the chat working directory with tab", async t => {
   await writeFile("src/example notes.md", "")
   await writeFile("src/example.ignore", "")
 
-  const { editor, ui } = await import("./ui.ts")
-  const { initialModel } = await import("./config.ts")
+  const { editor, ui } = await import("../src/ui.ts")
+  const { initialModel } = await import("../src/config.ts")
   editor.setCommandSource(initialModel)
-  t.mock.method(ui.terminal, "start", () => {})
-  t.mock.method(ui.terminal, "stop", () => {})
-  t.mock.method(ui.terminal, "write", () => {})
-  setKittyProtocolActive(true)
+  mockTerminal(t, ui.terminal)
   ui.start()
   t.after(() => ui.stop())
   const submit = t.mock.fn()
@@ -86,7 +84,7 @@ test("complete @ paths from the chat working directory with tab", async t => {
 })
 
 test("keep any prompt's autocomplete menu stable while matches change", async t => {
-  const { createPrompt, ui } = await import("./ui.ts")
+  const { createPrompt, ui } = await import("../src/ui.ts")
   t.mock.method(ui, "requestRender", () => {})
   const prompt = createPrompt()
   const applyCompletion = t.mock.fn()

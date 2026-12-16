@@ -1,12 +1,13 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import { setImmediate } from "node:timers/promises"
-import { setKittyProtocolActive, stripTerminalSequences } from "@earendil-works/pi-tui"
+import { stripTerminalSequences } from "@earendil-works/pi-tui"
+import { mockTerminal } from "./terminal.mjs"
 import { PARENT_AGENT_ID_LABEL } from "@getpaseo/protocol/agent-labels"
-import { parseArgs } from "./cli.ts"
-import { api, daemon } from "./daemon.ts"
-import { ChatPicker } from "./resume.ts"
-import { activity, composer, createPicker, editor, status, transcript, ui } from "./ui.ts"
+import { parseArgs } from "../src/cli.ts"
+import { api, daemon } from "../src/daemon.ts"
+import { ChatPicker } from "../src/resume.ts"
+import { activity, composer, createPicker, editor, status, transcript, ui } from "../src/ui.ts"
 
 test("stop arrows and control keys at the first and last choices", () => {
   const items = ["a", "b", "c"].map(value => ({ value, label: value }))
@@ -26,7 +27,6 @@ test("stop arrows and control keys at the first and last choices", () => {
 })
 
 async function startTerminal(t, args = []) {
-  let press
   const release = t.mock.fn(async () => {})
   const observe = () => ({ subscribe() {}, ready: Promise.resolve(), release })
   t.mock.method(api, "observeEvents", observe)
@@ -34,12 +34,9 @@ async function startTerminal(t, args = []) {
   t.mock.method(daemon, "listUsageReports", async () => ({ reports: [] }))
   t.mock.method(daemon, "connect", async () => {})
   t.mock.method(daemon, "close", async () => {})
-  t.mock.method(ui.terminal, "start", input => { press = input })
-  t.mock.method(ui.terminal, "stop", () => {})
-  t.mock.method(ui.terminal, "write", () => {})
+  const { press } = mockTerminal(t, ui.terminal)
   t.mock.method(status, "refreshPrompt", async () => {})
-  setKittyProtocolActive(true)
-  const { startChat } = await import("./chat.ts")
+  const { startChat } = await import("../src/chat.ts")
   await startChat(parseArgs(args))
   t.after(() => { editor.setText(""); press("\x04") })
   const render = view => stripTerminalSequences(view.render(100).join("\n"))
@@ -326,6 +323,9 @@ test("continue and resume use Paseo history and send to the selected agent", asy
   }
   const older = { ...latest, id: "older", title: "Older chat", provider: "codex", model: "older-model" }
   const child = { ...latest, id: "child", labels: { [PARENT_AGENT_ID_LABEL]: latest.id } }
+  t.mock.method(daemon, "listProviderSubagents", async parent => ({
+    subagents: parent === latest.id ? [{ id: "running", title: "Existing child", status: "running" }] : [],
+  }))
   const list = t.mock.method(api.agents, "list", async ({ page }) => page.cursor
     ? { entries: [{ agent: latest }, { agent: older, project: { workspaceName: "Sidebar title" } }], pageInfo: { nextCursor: null } }
     : { entries: [{ agent: child }], pageInfo: { nextCursor: "more" } })
@@ -348,7 +348,7 @@ test("continue and resume use Paseo history and send to the selected agent", asy
     send: text => send(agent.id, text),
     timeline: {
       subscribe(handler) {
-        receive = (event, seq) => handler({ agentId: agent.id, event, seq })
+        receive = (event, seq, epoch) => handler({ agentId: agent.id, event, seq, epoch })
         return Object.assign(() => unsubscribed.push(agent.id), { ready: Promise.resolve() })
       },
       refetch: () => refetch(agent),
@@ -360,6 +360,7 @@ test("continue and resume use Paseo history and send to the selected agent", asy
   assert.deepEqual(options.sort, [{ key: "updated_at", direction: "desc" }])
   assert.match(render(status), /my-model high 40%/)
   assert.match(render(transcript), /latest question/)
+  assert.match(render(activity), /1 subagent running/)
   assert.match(render(composer), /Queued · latest pending/)
   assert.match(render(transcript), /reply continued/)
   assert.equal(render(transcript).match(/reply/g).length, 1)
@@ -402,6 +403,24 @@ test("continue and resume use Paseo history and send to the selected agent", asy
   assert.equal(change.mock.callCount(), 0)
   assert.equal(create.mock.callCount(), 0)
   receive({ type: "turn_completed" })
+
+  editor.setText("unsent draft")
+  for (const type of ["rewind", "replacement"]) {
+    const page = Promise.withResolvers()
+    refetch.mock.mockImplementationOnce(() => page.promise)
+    receive({ type, epoch: type })
+    assert.equal(editor.disableSubmit, true)
+    const item = { type: "assistant_message", text: type }
+    receive({ type: "timeline", item }, 3, type)
+    receive({ type: "timeline", item: { ...item, text: " continued" } }, 4, type)
+    page.resolve({ agent: { ...older, status: "running" }, entries: [{ item }], endCursor: { epoch: type, seq: 3 } })
+    await setImmediate()
+    assert.doesNotMatch(render(transcript), /older question/)
+    assert.match(render(transcript), new RegExp("● " + type + " continued"))
+    assert.equal(editor.getText(), "unsent draft")
+    receive({ type: "turn_completed" })
+    assert.equal(editor.disableSubmit, false)
+  }
 })
 
 test("show prompts from another client in order and ignore delayed echoes by id", async t => {

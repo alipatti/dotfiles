@@ -33,7 +33,10 @@ export async function watchSubagents(
   active: Map<string, Subagent>,
   report: (child: Subagent) => void,
   warn: (message: string) => void,
+  resuming = false,
 ) {
+  // a live update takes precedence over the initial list, including removals.
+  let changed = resuming ? new Set<string>() : undefined
   const pending = new Map<string, Set<string>>()
   const providers = api.observeEvents(["agent.provider_subagents.update"])
   const managed = daemon.observeAgents({ filter: { labels: { [PARENT_AGENT_ID_LABEL]: parent } } })
@@ -56,8 +59,10 @@ export async function watchSubagents(
       if (message.type !== "agent.provider_subagents.update") return
       const event = message.payload
       if (event.kind === "upsert" && event.subagent.parentAgentId === parent) {
+        changed?.add(event.subagent.id)
         change(providerChild(event.subagent))
       } else if (event.kind === "remove" && event.parentAgentId === parent) {
+        changed?.add(event.subagentId)
         remove(event.subagentId)
       }
     },
@@ -115,6 +120,17 @@ export async function watchSubagents(
   }
   try {
     await Promise.all([providers.ready, managed.ready])
+    if (changed) {
+      try {
+        const { subagents } = await daemon.listProviderSubagents(parent)
+        for (const child of subagents) {
+          if (child.status === "running" && !changed.has(child.id)) change(providerChild(child))
+        }
+      } catch (error) {
+        warn(`Could not load running subagents: ${error}`)
+      }
+      changed = undefined
+    }
     return close
   } catch (error) {
     close()

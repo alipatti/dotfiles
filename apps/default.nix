@@ -6,6 +6,8 @@ let
   pythonTool = pkgs.callPackage ./python-tool.nix { };
 in
 {
+  paseo-chat = pkgs.callPackage ./paseo-chat/package.nix { };
+
   pdf2md = pythonTool "pdf2md" ./pdf2md;
 
   # princeton's student print queues. mac only: it uses the keychain and ipconfig

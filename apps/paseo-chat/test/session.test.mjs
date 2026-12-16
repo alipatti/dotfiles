@@ -1,8 +1,8 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { api, daemon } from "./daemon.ts"
-import { initialModel } from "./config.ts"
-import { Session } from "./session.ts"
+import { api, daemon } from "../src/daemon.ts"
+import { initialModel } from "../src/config.ts"
+import { Session } from "../src/session.ts"
 
 test("reuse the workspace and agent after failures at each setup step", async t => {
   const session = new Session()

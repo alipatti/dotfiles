@@ -22,9 +22,10 @@
     # replaces ~/.paseo/config.json on each start
     settings =
       let
+        inherit (config.home-manager.users.ali) programs;
         # keep the same account. paseo skips usage reports if it sees -c in the command.
         codex = pkgs.writeShellScriptBin "codex" ''
-          exec codex -c agents.enabled=false --disable multi_agent_v2 "$@"
+          exec ${lib.getExe programs.codex.package} -c agents.enabled=false --disable multi_agent_v2 "$@"
         '';
         paseoTools.disabledTools = [
           # approving permission prompts
@@ -50,7 +51,6 @@
           terminalProfiles = [ ];
           appendSystemPrompt =
             let
-              inherit (config.home-manager.users.ali) programs;
               # agy saves the display label, paseo expects the model id
               agyModel = lib.toLower (lib.replaceStrings [ " " ] [ "-" ] programs.antigravity-cli.settings.model);
             in

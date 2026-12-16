@@ -1,18 +1,19 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import { setImmediate } from "node:timers/promises"
-import { CURSOR_MARKER, ProcessTerminal, setKittyProtocolActive, stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui"
-import { api, daemon } from "./daemon.ts"
-import { Permission } from "./permissions.ts"
-import { ChatScreen } from "./screen.ts"
-import { formatPrompt } from "./status.ts"
-import { providerChild } from "./subagents.ts"
-import { Transcript } from "./transcript.ts"
-import { agentLabel } from "./tools.ts"
-import { activity, composer, editor, status, transcript, ui } from "./ui.ts"
+import { CURSOR_MARKER, ProcessTerminal, stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui"
+import { mockTerminal } from "./terminal.mjs"
+import { api, daemon } from "../src/daemon.ts"
+import { Permission } from "../src/permissions.ts"
+import { ChatScreen } from "../src/screen.ts"
+import { formatPrompt } from "../src/status.ts"
+import { providerChild } from "../src/subagents.ts"
+import { Transcript } from "../src/transcript.ts"
+import { agentLabel } from "../src/tools.ts"
+import { activity, composer, editor, status, transcript, ui } from "../src/ui.ts"
 
 test("explain connection failures before starting the terminal", async t => {
-  const { startChat } = await import("./chat.ts")
+  const { startChat } = await import("../src/chat.ts")
   const previous = process.exitCode
   t.after(() => { process.exitCode = previous })
   const connect = t.mock.method(daemon, "connect", async () => { throw new Error("Unexpected server response: 503") })
@@ -42,8 +43,7 @@ test("replace starship fill with a bar only when both sides have content", () =>
 test("pull scrollback into the gap after a panel shrinks in kitty", t => {
   const terminal = new ProcessTerminal()
   Object.defineProperties(terminal, { rows: { value: 8 }, columns: { value: 40 } })
-  for (const name of ["start", "stop", "hideCursor", "showCursor"]) t.mock.method(terminal, name, () => {})
-  const writes = t.mock.method(terminal, "write", () => {})
+  const { write: writes } = mockTerminal(t, terminal)
   const screen = new ChatScreen(terminal, true)
   const lines = Array.from({ length: 12 }, (_, i) => String(i))
   screen.addChild({ render: () => [...lines, CURSOR_MARKER + "prompt", "footer"] })
@@ -64,8 +64,7 @@ test("pull scrollback into the gap after a panel shrinks in kitty", t => {
 test("keep the same text in kitty when groups above and below it expand", t => {
   const terminal = new ProcessTerminal()
   Object.defineProperties(terminal, { rows: { value: 10 }, columns: { value: 60 } })
-  for (const name of ["start", "stop", "hideCursor", "showCursor"]) t.mock.method(terminal, name, () => {})
-  const writes = t.mock.method(terminal, "write", () => {})
+  const { write: writes } = mockTerminal(t, terminal)
   const screen = new ChatScreen(terminal, true)
   const chat = new Transcript(() => screen.requestRender())
   screen.addChild(chat)
@@ -93,6 +92,8 @@ test("keep the same text in kitty when groups above and below it expand", t => {
     assert.match(state.previousLines[state.previousViewportTop - offset], /reading here/)
   }
   assert.equal(offset, initial.previousViewportTop - row)
+  screen.keepPosition(chat, 0, () => chat.toggle("output"))
+  assert.match(screen.captureRenderState().previousLines.join(""), /echo above/)
   assert.ok(!writes.mock.calls.some(call => call.arguments[0].includes("\x1b[3J")))
 })
 
@@ -133,7 +134,7 @@ test("repeat short pastes and start a new paste after moving the cursor", t => {
 })
 
 test("send multiline prompts to one agent and interrupt a follow-up", async t => {
-  let press, receive, providerUpdate, managedUpdate, usageUpdate, agentUpdate, messageId
+  let receive, providerUpdate, managedUpdate, usageUpdate, agentUpdate, messageId
   t.mock.method(api, "observeEvents", ([event]) => ({
     subscribe({ update }) {
       if (event === "status.usage_report_changed") usageUpdate = update
@@ -181,11 +182,8 @@ test("send multiline prompts to one agent and interrupt a follow-up", async t =>
   t.mock.method(daemon, "connect", async () => {})
   const cancel = t.mock.method(daemon, "cancelAgent", async () => {})
   const close = t.mock.method(daemon, "close", async () => {})
-  t.mock.method(ui.terminal, "start", handler => { press = handler })
-  t.mock.method(ui.terminal, "stop", () => {})
-  const write = t.mock.method(ui.terminal, "write", () => {})
-  setKittyProtocolActive(true)
-  const { startChat } = await import("./chat.ts")
+  const { press, write } = mockTerminal(t, ui.terminal)
+  const { startChat } = await import("../src/chat.ts")
   await startChat()
   t.after(() => {
     if (!close.mock.callCount()) {
@@ -542,6 +540,11 @@ test("send multiline prompts to one agent and interrupt a follow-up", async t =>
   await setImmediate()
   assert.match(output(), /Upload denied/)
   assert.equal(sent.at(-1), "literal [Image #1]")
+  assert.match(draft(), /❯ \[Image #1\]/)
+  press("\x1b[13;5u")
+  await setImmediate()
+  assert.deepEqual(sent.at(-1), { text: "", attachments: [{ ...uploaded("image"), role: "image" }] })
+  receive({ event: { type: "turn_completed" } })
 
   const late = requestPaste()
   press("e")

@@ -71,7 +71,6 @@ export class Status extends Text {
   private selection = initialModel
   private context = ""
   private reports = new Map<string, UsageReportEntry>()
-  private timer?: NodeJS.Timeout
 
   constructor(ui: TUI) {
     super("", 2, 0)
@@ -136,7 +135,8 @@ export class Status extends Text {
 
   start() {
     void this.refreshPrompt()
-    api.observeEvents(["status.usage_report_changed"]).subscribe({
+    const usage = api.observeEvents(["status.usage_report_changed"])
+    usage.subscribe({
       snapshot() {},
       update: message => {
         if (message.type !== "status") return
@@ -157,13 +157,13 @@ export class Status extends Text {
     }
     void refresh()
     let minutes = 0
-    this.timer = setInterval(() => {
+    const timer = setInterval(() => {
       this.ui.requestRender()
       if (++minutes % 5 === 0) void refresh()
     }, 60_000)
-  }
-
-  stop() {
-    clearInterval(this.timer)
+    return () => {
+      clearInterval(timer)
+      void usage.release()
+    }
   }
 }

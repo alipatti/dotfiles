@@ -1,12 +1,13 @@
 import assert from "node:assert/strict"
 import { spawnSync } from "node:child_process"
 import { test } from "node:test"
-import { parseArgs } from "./cli.ts"
+import { parseArgs } from "../src/cli.ts"
 
 test("show help without a terminal or daemon", () => {
-  const result = spawnSync(process.execPath, ["chat.ts", "--help"], {
+  const result = spawnSync(process.execPath, ["../src/chat.ts", "--help"], {
     cwd: import.meta.dirname, encoding: "utf8",
   })
+  assert.ifError(result.error)
   assert.equal(result.status, 0, result.stderr)
   assert.match(result.stdout, /Usage: chat/)
   assert.match(result.stdout, /--continue/)
