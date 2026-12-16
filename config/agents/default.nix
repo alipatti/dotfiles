@@ -193,6 +193,7 @@ in
       approval_policy = "on-request";
       approvals_reviewer = "auto_review";
       features.js_repl = false;
+      skills.bundled.enabled = false;
       # leave the tab title to fish_title; with no items codex never sets one
       tui.terminal_title = [ ];
 
