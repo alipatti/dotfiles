@@ -1,4 +1,3 @@
-{ lib, pkgs, ... }:
 {
   imports = [
     ../config/agents
@@ -9,7 +8,4 @@
     ../config/ssh.nix
     ../config/viewer.nix
   ];
-
-  # macos has its own trash command
-  home.packages = lib.optional pkgs.stdenv.hostPlatform.isLinux pkgs.trashy;
 }

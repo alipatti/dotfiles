@@ -72,19 +72,22 @@ in
   };
 
   # small command line tools
-  home.packages = with pkgs; [
-    coreutils # gnu versions, plus timeout, tac, shuf, etc. that macos lacks
-    gnused # gnu sed, so `sed -i` matches linux
-    eza # better ls
-    fd # better find
-    ripgrep # better grep
-    jq # json parser
-    wget
-    file
-    xz
-    zstd
-    p7zip # 7z
-  ];
+  home.packages =
+    with pkgs;
+    [
+      coreutils # gnu versions, plus timeout, tac, shuf, etc. that macos lacks
+      gnused # gnu sed, so `sed -i` matches linux
+      eza # better ls
+      fd # better find
+      ripgrep # better grep
+      jq # json parser
+      wget
+      file
+      xz
+      zstd
+      p7zip # 7z
+    ]
+    ++ lib.optional stdenv.hostPlatform.isLinux trashy; # macos has its own trash command
 
   programs.zoxide.enable = true;
   # keep fish as the shell inside nix shell / nix develop
