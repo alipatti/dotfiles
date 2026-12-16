@@ -62,13 +62,15 @@ else
     fi
 
     # activate directly to avoid downloading the home-manager cli's nixpkgs.
-    # drop all old generations only after the new one works to save quota
+    # drop all old generations only after the new one works to save quota.
+    # gc fails on files that running programs hold open over nfs
     in_chroot '. ~/.nix-profile/etc/profile.d/nix.sh &&
         export NIX_CONFIG="experimental-features = nix-command flakes" &&
         export HOME_MANAGER_BACKUP_EXT=bak &&
         generation=$(nix build --no-link --print-out-paths .#homeConfigurations.'"$cluster"'.activationPackage) &&
         "$generation/activate" &&
-        nix-collect-garbage -d'
+        { nix-collect-garbage -d ||
+            echo "garbage collection was incomplete. close old shells and programs, then rerun ./setup" >&2; }'
 
     # keep the hook outside /nix so bash still works if the store goes away
     profile=$(realpath -m ~/.bash_profile)

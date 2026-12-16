@@ -14,7 +14,7 @@
   };
 
   module =
-    { pkgs, ... }:
+    { pkgs, self, ... }:
     {
       imports = [ ./server.nix ];
 
@@ -31,5 +31,7 @@
         "nix-command"
         "flakes"
       ];
+      # keeps nixpkgs from being garbage collected between runs of ./setup
+      nix.registry.nixpkgs.flake = self.inputs.nixpkgs;
     };
 }
