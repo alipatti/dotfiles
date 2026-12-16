@@ -11,6 +11,25 @@ import { Transcript } from "./transcript.ts"
 import { agentLabel } from "./tools.ts"
 import { activity, composer, editor, status, transcript, ui } from "./ui.ts"
 
+test("explain connection failures before starting the terminal", async t => {
+  const { startChat } = await import("./chat.ts")
+  const previous = process.exitCode
+  t.after(() => { process.exitCode = previous })
+  const connect = t.mock.method(daemon, "connect", async () => { throw new Error("Unexpected server response: 503") })
+  const close = t.mock.method(daemon, "close", async () => {})
+  const report = t.mock.method(console, "error", () => {})
+  t.mock.method(ui, "start", assert.fail)
+  await startChat()
+  assert.equal(process.exitCode, 1)
+  assert.match(report.mock.calls[0].arguments[0], /Paseo isn't ready yet .*503.*Try again/)
+  assert.match(report.mock.calls[1].arguments[0], /systemctl status paseo.service/)
+
+  connect.mock.mockImplementation(async () => { throw new Error("connect ECONNREFUSED 127.0.0.1:6767") })
+  await startChat()
+  assert.match(report.mock.calls[2].arguments[0], /Could not connect to Paseo .*ECONNREFUSED/)
+  assert.equal(close.mock.callCount(), 2)
+})
+
 test("replace starship fill with a bar only when both sides have content", () => {
   const left = "\n\x1b[1;36mmy project\x1b[0m \x1b[1;30m \x1b[0m"
   const right = "\x1b[97mmain \x1b[32m+3\x1b[0m"

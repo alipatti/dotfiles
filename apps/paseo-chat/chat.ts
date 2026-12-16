@@ -387,7 +387,20 @@ export async function startChat(args = process.argv.slice(2)) {
     return true
   }
 
-  await daemon.connect()
+  try {
+    await daemon.connect()
+  } catch (error) {
+    const reason = clean(error instanceof Error ? error.message : String(error))
+    if (reason === "Unexpected server response: 503") {
+      console.error("Paseo isn't ready yet (HTTP 503). Try again in a few seconds.")
+    } else {
+      console.error(`Could not connect to Paseo (${reason}).`)
+    }
+    console.error("Check the service with `systemctl status paseo.service`.")
+    process.exitCode = 1
+    await daemon.close()
+    return
+  }
   clearChat()
   showActivity()
   editor.onSubmit = text => void send(text).catch(warn)
