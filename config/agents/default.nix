@@ -5,8 +5,6 @@
   ...
 }:
 let
-  inherit (config.lib.dotfiles) link;
-
   # mirror claude's explicit-only flag for codex
   skills = pkgs.runCommand "agent-skills" { } ''
     cp -r ${./skills} "$out"
@@ -215,7 +213,7 @@ in
   };
 
   home.file = {
-    ".claude/CLAUDE.md".source = link ./agents.md;
+    ".claude/CLAUDE.md".source = ./agents.md;
     ".claude/skills".source = skills;
     # enter inserts a newline and ctrl+enter takes over enter's default
     # submit, which queues mid-turn instead of interrupting like sendNow
@@ -232,7 +230,7 @@ in
         }
       ];
     };
-    ".codex/AGENTS.md".source = link ./agents.md;
+    ".codex/AGENTS.md".source = ./agents.md;
     # written as a real file by home.activation.codexConfig instead
     ".codex/config.toml".enable = false;
     ".codex/skills".source = skills;
