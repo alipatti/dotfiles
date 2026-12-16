@@ -2,6 +2,7 @@
 import { isKeyRelease, isKeyRepeat, matchesKey } from "@earendil-works/pi-tui"
 import type { PaseoAgentTimelineEvent } from "@getpaseo/client"
 import type { AgentPermissionRequest, AgentTimelineItem } from "@getpaseo/protocol/agent-types"
+import { readOptions } from "./cli.ts"
 import { ImagePaste } from "./clipboard.ts"
 import { initialModel, keys } from "./config.ts"
 import { daemon } from "./daemon.ts"
@@ -22,8 +23,8 @@ function expansionKey(data: string) {
   if (matchesKey(data, keys.toggleAgents)) return "agents"
 }
 
-export async function startChat(args = process.argv.slice(2)) {
-  let session: Session
+export async function startChat({ resumeLatest = false, prompt = "" } = {}) {
+  let session!: Session
   let model = initialModel
   let picker: ModelPicker | ChatPicker | undefined
   let turn: ReturnType<typeof startTurn> | undefined
@@ -440,7 +441,11 @@ export async function startChat(args = process.argv.slice(2)) {
   stopConnection = daemon.subscribeConnectionStatus(state => {
     if (state.status === "disconnected") exit(state.reason)
   })
-  if (args.includes("--continue")) await resume(true)
+  if (resumeLatest) await resume(true)
+  if (prompt && (!resumeLatest || session.agent)) await send(prompt)
 }
 
-if (import.meta.main) await startChat()
+if (import.meta.main) {
+  const options = await readOptions()
+  if (options) await startChat(options)
+}

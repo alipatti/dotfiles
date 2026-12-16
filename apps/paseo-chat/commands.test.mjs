@@ -3,6 +3,7 @@ import { test } from "node:test"
 import { setImmediate } from "node:timers/promises"
 import { setKittyProtocolActive, stripTerminalSequences } from "@earendil-works/pi-tui"
 import { PARENT_AGENT_ID_LABEL } from "@getpaseo/protocol/agent-labels"
+import { parseArgs } from "./cli.ts"
 import { api, daemon } from "./daemon.ts"
 import { ChatPicker } from "./resume.ts"
 import { activity, composer, createPicker, editor, status, transcript, ui } from "./ui.ts"
@@ -39,7 +40,7 @@ async function startTerminal(t, args = []) {
   t.mock.method(status, "refreshPrompt", async () => {})
   setKittyProtocolActive(true)
   const { startChat } = await import("./chat.ts")
-  await startChat(args)
+  await startChat(parseArgs(args))
   t.after(() => { editor.setText(""); press("\x04") })
   const render = view => stripTerminalSequences(view.render(100).join("\n"))
   const submit = async text => {
@@ -65,9 +66,9 @@ test("steer a running turn and show queued messages until Paseo delivers them", 
     } },
   }
   t.mock.method(api.workspaces, "create", async () => ({ agents: { create: async () => agent } }))
-  const { press, render, submit } = await startTerminal(t)
+  const { press, render, submit } = await startTerminal(t, ["start"])
   const item = (type, text) => receive({ type: "timeline", item: { type, text } })
-  await submit("start")
+  assert.equal(send.mock.calls[0].arguments[0], "start")
   const spinner = activity.children[0]
   item("assistant_message", "before")
   press("a")
@@ -436,9 +437,11 @@ test("show prompts from another client in order and ignore delayed echoes by id"
 })
 
 test("continue leaves the composer ready when the folder has no chats", async t => {
+  const create = t.mock.method(api.workspaces, "create", assert.fail)
   t.mock.method(api.agents, "list", async () => ({ entries: [], pageInfo: { nextCursor: null } }))
-  const { render } = await startTerminal(t, ["--continue"])
+  const { render } = await startTerminal(t, ["--continue", "follow up"])
   assert.match(render(transcript), /No chats in this folder/)
+  assert.equal(create.mock.callCount(), 0)
   assert.equal(editor.disableSubmit, false)
 })
 
