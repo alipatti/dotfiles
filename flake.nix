@@ -58,11 +58,7 @@
 
       # sudo nixos-rebuild switch --flake ~/.dotfiles
       nixosConfigurations.fridge = nixpkgs.lib.nixosSystem {
-        specialArgs = {
-          inherit self;
-          # lets modules reference files by path from the repo root
-          root = ./.;
-        };
+        specialArgs = { inherit self; };
         modules = [ ./hosts/fridge ];
       };
 
