@@ -4,6 +4,7 @@ import { setImmediate } from "node:timers/promises"
 import { setKittyProtocolActive, stripTerminalSequences } from "@earendil-works/pi-tui"
 import { PARENT_AGENT_ID_LABEL } from "@getpaseo/protocol/agent-labels"
 import { api, daemon } from "./daemon.ts"
+import { ChatPicker } from "./resume.ts"
 import { activity, composer, createPicker, editor, status, transcript, ui } from "./ui.ts"
 
 test("stop arrows and control keys at the first and last choices", () => {
@@ -309,10 +310,12 @@ test("continue and resume use Paseo history and send to the selected agent", asy
   assert.equal(editor.disableSubmit, false)
   receive({ type: "turn_completed" })
   await submit("/resume")
-  assert.match(render(activity), /Sidebar title/)
-  assert.doesNotMatch(render(activity), /Recent chat|Older chat/)
+  assert.match(render(activity), /→ .*Sidebar title/)
+  assert.doesNotMatch(render(ui), /my-model high/)
+  assert.doesNotMatch(render(activity), /Recent chat/)
   press("\x03")
   await setImmediate()
+  assert.match(render(ui), /my-model high/)
   assert.deepEqual(unsubscribed, [])
 
   const latestEvent = receive
@@ -322,6 +325,7 @@ test("continue and resume use Paseo history and send to the selected agent", asy
   await setImmediate()
   assert.deepEqual(unsubscribed, ["older"])
   assert.match(render(transcript), /history unavailable/)
+  assert.match(render(ui), /my-model high/)
   await submit("follow up")
   assert.deepEqual(send.mock.calls[0].arguments, ["latest", "follow up"])
   latestEvent({ type: "turn_completed" })
@@ -334,7 +338,7 @@ test("continue and resume use Paseo history and send to the selected agent", asy
   assert.match(render(composer), /Queued · older pending/)
   assert.doesNotMatch(render(composer), /latest pending/)
   assert.doesNotMatch(render(transcript), /latest question/)
-  assert.match(render(status), /older-model/)
+  assert.match(render(ui), /older-model/)
   receive({ type: "turn_completed" })
   await submit("another prompt")
   assert.deepEqual(send.mock.calls[1].arguments, ["older", "another prompt"])
@@ -382,7 +386,8 @@ test("continue leaves the composer ready when the folder has no chats", async t 
   assert.equal(editor.disableSubmit, false)
 })
 
-test("resume replaces the composer and keeps the status row steady while scrolling", async t => {
+test("resume hides the footer and keeps two lines per chat while scrolling", async t => {
+  t.mock.getter(ui.terminal, "rows", () => 14)
   const date = new Date(2026, 11, 15, 9, 5).toISOString()
   const entries = Array.from({ length: 10 }, (_, i) => ({
     project: { workspaceName: "Chat " + i + " lengthy title".repeat(i) },
@@ -395,15 +400,63 @@ test("resume replaces the composer and keeps the status row steady while scrolli
   const { press, submit, render } = await startTerminal(t)
   await submit("/resume")
   assert.equal(render(composer), "")
+  const box = editor.render(40)
+  box[1] = box[1].replace("❯", "/")
+  assert.deepEqual(activity.render(40).slice(0, 3), box)
+  assert.match(render(activity), /Chat 0\s*\n    model-0 · Prompt 0\s*\n  2026-12-15 09:05  Chat 1/)
   const height = ui.render(40).length
+  assert.equal(height, 14)
   for (let i = 0; i < entries.length; i++) {
     if (i) press("\x1b[B")
     assert.equal(ui.render(40).length, height)
-    assert.ok(render(activity).includes("model-" + i))
-    assert.ok(render(activity).includes("→ 2026-12-15 09:05  Chat " + i))
+    const lines = render(activity).split("\n")
+    const selected = lines.findIndex(line => line.startsWith("→ 2026-12-15 09:05  Chat " + i))
+    assert.ok(selected >= 0)
+    assert.equal(lines[selected + 1].trimEnd(), `    model-${i} · Prompt ${i}`)
   }
+  for (const key of "cHaT 4") press(key)
+  assert.equal(render(ui), render(activity))
+  assert.match(render(activity), /model-4/)
+  assert.doesNotMatch(render(activity), /Chat 3/)
+  assert.equal(ui.render(40).length, height)
+  press("x")
+  press("\r")
+  assert.match(render(activity), /No matching chats/)
+  assert.doesNotMatch(render(activity), /model-/)
+  assert.equal(ui.render(40).length, height)
+  press("\x7f")
+  assert.match(render(activity), /model-4/)
+  press("\x15")
+  assert.match(render(activity), /model-0/)
+  press("\x1b[6~")
+  assert.match(render(activity), /→ .*Chat 5/)
+  assert.equal(editor.getText(), "")
   press("\x1b")
   await setImmediate()
   assert.equal(render(activity), "")
   assert.ok(composer.children.includes(editor))
+})
+
+test("search unarchived chats across pages by workspace and individual title", async t => {
+  const date = new Date().toISOString()
+  const project = { workspaceName: "TUI wrapper" }
+  const agent = { id: "recent", title: "Add commands", provider: "codex", updatedAt: date, lastUserMessageAt: date }
+  const older = { ...agent, id: "old", title: "Fix autocomplete" }
+  t.mock.method(api.agents, "list", async ({ page, filter }) => {
+    assert.equal(filter.includeArchived, false)
+    return page.cursor
+      ? { entries: [{ project, agent: older }], pageInfo: {} }
+      : { entries: [{ project, agent }], pageInfo: { nextCursor: "older" } }
+  })
+  t.mock.method(ui, "requestRender", () => {})
+  const picker = new ChatPicker()
+  const choice = picker.pick(false)
+  const render = () => stripTerminalSequences(picker.render(100).join("\n"))
+  await setImmediate()
+  assert.equal(render().match(/TUI wrapper/g)?.length, 2)
+  picker.handleKey("\x1b[200~wrapper AutoComplete\x1b[201~")
+  assert.match(render(), /Fix autocomplete/)
+  assert.doesNotMatch(render(), /Add commands/)
+  picker.handleKey("\r")
+  assert.equal(await choice, older)
 })

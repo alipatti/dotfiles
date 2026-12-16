@@ -41,6 +41,16 @@ test("complete @ paths from the chat working directory with tab", async t => {
   const lines = await type("read @example")
   assert.ok(lines.some(line => line.includes("src/example.ts")))
   assert.ok(!lines.some(line => line.includes("example.ignore")))
+  const menu = () => editor.render(100).slice(3).map(stripTerminalSequences)
+  const previous = menu()
+  editor.handleInput(".")
+  assert.deepEqual(menu(), previous)
+  await t.waitFor(() => assert.ok(!menu().join("").includes("notes.md")))
+  assert.match(menu().join(""), /src\/example\.ts/)
+  assert.equal(menu().length, previous.length)
+  editor.handleInput("\x7f")
+  assert.equal(menu().length, previous.length)
+  await t.waitFor(() => assert.deepEqual(menu(), previous))
   editor.handleInput("\x0b")
   editor.handleInput("\x0a")
   editor.handleInput("\x0e")
@@ -73,4 +83,33 @@ test("complete @ paths from the chat working directory with tab", async t => {
   await type("@example")
   editor.handleInput("\x1b[13;5u")
   assert.deepEqual(submit.mock.calls[0].arguments, ["@example\n@example"])
+})
+
+test("keep any prompt's autocomplete menu stable while matches change", async t => {
+  const { createPrompt, ui } = await import("./ui.ts")
+  t.mock.method(ui, "requestRender", () => {})
+  const prompt = createPrompt()
+  const applyCompletion = t.mock.fn()
+  prompt.setAutocompleteProvider({
+    triggerCharacters: ["#"],
+    async getSuggestions([prefix]) {
+      const matches = ["#alpha", "#beta"].filter(value => prefix && value.startsWith(prefix))
+      return { prefix, items: matches.map(value => ({ value, label: value })) }
+    },
+    applyCompletion,
+  })
+  const render = () => prompt.render(100).map(stripTerminalSequences)
+  prompt.handleInput("#")
+  await t.waitFor(() => assert.match(render().join(""), /#beta/))
+  const previous = render()
+  prompt.handleInput("a")
+  assert.deepEqual(render().slice(3), previous.slice(3))
+  prompt.handleMouse({ type: "click", button: "left", x: 4, y: 3, width: 100 })
+  assert.equal(applyCompletion.mock.callCount(), 0)
+  await t.waitFor(() => assert.doesNotMatch(render().join(""), /#beta/))
+  assert.match(render().join(""), /#alpha/)
+  assert.equal(render().length, previous.length)
+
+  prompt.handleInput("\x15")
+  await t.waitFor(() => assert.equal(prompt.isShowingAutocomplete(), false))
 })

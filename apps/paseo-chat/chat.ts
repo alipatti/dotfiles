@@ -198,6 +198,7 @@ export async function startChat(args = process.argv.slice(2)) {
   async function resume(latest = false) {
     const menu = new ChatPicker()
     picker = menu
+    if (!latest) ui.removeChild(status)
     showActivity()
     try {
       const choice = await menu.pick(latest, session.agent?.id)
@@ -233,6 +234,7 @@ export async function startChat(args = process.argv.slice(2)) {
     } catch (error) {
       if (!menu.signal.aborted) warn(error)
     } finally {
+      if (!latest) ui.addChild(status)
       picker = undefined
       showActivity()
     }

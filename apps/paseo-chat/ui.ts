@@ -15,8 +15,57 @@ import { Transcript } from "./transcript.ts"
 import type { Subagent } from "./subagents.ts"
 
 class Prompt extends Editor {
-  constructor() {
+  private marker: string
+  private menuInput = ""
+
+  constructor(marker = prompt) {
     super(ui, { borderColor: color.gray, selectList: selectTheme }, { paddingX: 2 })
+    this.marker = marker
+
+    // pi-tui builds its own list for each new set of suggestions.
+    const createList = this["createAutocompleteList"].bind(this)
+    let menuHeight = 0
+    this["createAutocompleteList"] = (prefix: string, items: SelectItem[]) => {
+      const list = preventWrap(createList(prefix, items), items)
+      this.menuInput = this.beforeCursor()
+      const select = list.onSelect
+      list.onSelect = item => {
+        if (this.menuInput === this.beforeCursor()) select?.(item)
+      }
+
+      // keep the status line in place as the list narrows.
+      if (!this.isShowingAutocomplete()) menuHeight = 0
+      const render = list.render.bind(list)
+      list.render = width => {
+        const lines = render(width)
+        menuHeight = Math.max(menuHeight, lines.length)
+        while (lines.length < menuHeight) lines.push("")
+        return lines
+      }
+      return list
+    }
+  }
+
+  private beforeCursor() {
+    const { line, col } = this.getCursor()
+    return this.getLines()[line].slice(0, col)
+  }
+
+  override handleInput(data: string) {
+    if (!this.isShowingAutocomplete()) return super.handleInput(data)
+
+    // let tab request fresh matches while the previous list is still visible.
+    const before = this.beforeCursor()
+    if (before !== this.menuInput && getKeybindings().matches(data, "tui.input.tab")) {
+      this["cancelAutocomplete"]()
+    }
+
+    const token = this["autocompleteStartToken"]
+    super.handleInput(data)
+    // pi-tui skips the usual refresh for edits like deleting a whole word.
+    if (this.isShowingAutocomplete() && token === this["autocompleteStartToken"] && before !== this.beforeCursor()) {
+      this["updateAutocomplete"]()
+    }
   }
 
   // let enter fall through to newline. tab applies the highlighted suggestion.
@@ -26,7 +75,7 @@ class Prompt extends Editor {
 
   override render(width: number) {
     const lines = super.render(width)
-    lines[1] = prompt + lines[1].slice(2)
+    lines[1] = this.marker + lines[1].slice(2)
     return lines
   }
 }
@@ -72,15 +121,6 @@ class ChatCompletions extends CombinedAutocompleteProvider {
     const result = await super.getSuggestions(...args)
     return slash || result?.prefix.startsWith("@") ? result : null
   }
-
-  override applyCompletion(...args: Parameters<CombinedAutocompleteProvider["applyCompletion"]>) {
-    const [lines, cursorLine, cursorCol, , prefix] = args
-    // a tab or click can arrive before the new slash matches.
-    if (prefix.startsWith("/") && lines[cursorLine].slice(0, cursorCol) !== prefix) {
-      return { lines, cursorLine, cursorCol }
-    }
-    return super.applyCompletion(...args)
-  }
 }
 
 setKeybindings(new KeybindingsManager(TUI_KEYBINDINGS, editorKeys))
@@ -113,8 +153,8 @@ export function createPicker(items: SelectItem[], visible: number, layout?: Sele
   return preventWrap(new SelectList(items, visible, selectTheme, layout), items)
 }
 
-export function createPrompt() {
-  return new Prompt()
+export function createPrompt(marker?: string) {
+  return new Prompt(marker)
 }
 
 type Image = { bytes: Uint8Array, mimeType: string }
@@ -144,29 +184,8 @@ class ChatPrompt extends Prompt {
   constructor() {
     super()
     this.setAutocompleteProvider(this.completions)
-    // pi-tui builds its own list for each new set of suggestions.
-    const createList = this["createAutocompleteList"].bind(this)
-    let menuHeight = 0
-    this["createAutocompleteList"] = (prefix: string, items: SelectItem[]) => {
-      const list = preventWrap(createList(prefix, items), items)
-      if (!slashCommand.test(prefix)) return list
-      // keep the status line in place as the list narrows.
-      if (!this.isShowingAutocomplete()) menuHeight = 0
-      const render = list.render.bind(list)
-      list.render = width => {
-        const lines = render(width)
-        menuHeight = Math.max(menuHeight, lines.length)
-        while (lines.length < menuHeight) lines.push("")
-        return lines
-      }
-      return list
-    }
     let lastPaste: { raw: string, line: number, col: number } | undefined
-    this.onChange = text => {
-      lastPaste = undefined
-      // let pi-tui replace slash matches in place. clear stale path matches before tab.
-      if (this.isShowingAutocomplete() && !slashCommand.test(text)) this.setAutocompleteProvider(this.completions)
-    }
+    this.onChange = () => { lastPaste = undefined }
     // hook complete bracketed pastes so pi-tui still handles buffering and filtering.
     const paste = this["handlePaste"].bind(this)
     this["handlePaste"] = (raw: string) => {
