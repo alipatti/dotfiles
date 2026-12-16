@@ -61,12 +61,14 @@ else
         in_chroot 'curl -fsSL https://nixos.org/nix/install | sh -s -- --no-daemon --no-modify-profile'
     fi
 
-    # build and run the activation script directly. the home-manager cli is
-    # built against its own pinned nixpkgs, a second ~200 MiB download onto nfs
+    # activate directly to avoid downloading the home-manager cli's nixpkgs.
+    # drop all old generations only after the new one works to save quota
     in_chroot '. ~/.nix-profile/etc/profile.d/nix.sh &&
         export NIX_CONFIG="experimental-features = nix-command flakes" &&
         export HOME_MANAGER_BACKUP_EXT=bak &&
-        "$(nix build --no-link --print-out-paths .#homeConfigurations.'"$cluster"'.activationPackage)"/activate'
+        generation=$(nix build --no-link --print-out-paths .#homeConfigurations.'"$cluster"'.activationPackage) &&
+        "$generation/activate" &&
+        nix-collect-garbage -d'
 
     # login shells enter the chroot and start fish. this has to be a real file:
     # anything home-manager writes is a symlink into /nix, which doesn't exist
