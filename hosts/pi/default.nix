@@ -30,12 +30,21 @@
     addresses = true;
   };
 
-  # trusted network, so no password for ssh or sudo
+  # log in automatically at the console and require a key over ssh
+  services.getty.autologinUser = "ali";
+  users.users.ali = {
+    hashedPassword = "!";
+    openssh.authorizedKeys.keys = [
+      "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDWmq5oxKbBitmbNR6RmfaSwih8z1naI5ZvSujbTTUcD"
+    ];
+  };
   services.openssh = {
     enable = true;
-    settings.PermitEmptyPasswords = true;
+    settings = {
+      PasswordAuthentication = false;
+      KbdInteractiveAuthentication = false;
+    };
   };
-  security.pam.services.sshd.allowNullPassword = true;
   security.sudo.wheelNeedsPassword = false;
 
   environment.systemPackages = [ pkgs.git ];
@@ -45,6 +54,5 @@
   # onboard audio uses the pwm hardware the matrix driver needs
   boot.blacklistedKernelModules = [ "snd_bcm2835" ];
 
-  users.users.ali.hashedPassword = "";
   system.stateVersion = "26.11"; # don't change this line
 }
