@@ -57,14 +57,14 @@
 - Search documentation when encountering unfamiliar libraries or APIs.
 - Write markdown with semantic line breaks
   (one sentence or clause per line).
-  Edited `.md` files are reformatted with `rumdl fmt`,
+  If available, `rumdl fmt` reformats edited `.md` files,
   so re-read a file before editing it again.
 
 ## Shell tools
 
 - Use `rg` instead of `grep -r` and `fd` instead of `find`.
   Both respect `.gitignore` by default and are faster.
-- Use `rga` (ripgrep-all) to search inside PDFs
+- If available, use `rga` (ripgrep-all) to search inside PDFs
   and other documents instead of looping over `pdftotext`.
 - Use `trash` instead of `rm` to delete potentially important files.
   Use `rm` If the file is git tracked or a temp file.
