@@ -7,6 +7,7 @@ export const keys = {
   interrupt: "ctrl+c",
   exit: "ctrl+d",
   pasteImage: "ctrl+v",
+  queue: "shift+enter",
   toggleTools: "ctrl+o",
   toolOutput: "ctrl+shift+o",
   toggleAgents: "ctrl+s",

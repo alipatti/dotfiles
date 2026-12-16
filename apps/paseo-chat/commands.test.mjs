@@ -49,6 +49,63 @@ async function startTerminal(t, args = []) {
   return { press, render, submit, release }
 }
 
+test("steer a running turn and show queued messages until Paseo delivers them", async t => {
+  let receive, updateQueue
+  const send = t.mock.fn(async () => {})
+  const agent = {
+    id: "agent", send,
+    timeline: { subscribe(handler) {
+      receive = event => handler({ event })
+      return Object.assign(() => {}, { ready: Promise.resolve() })
+    } },
+    queue: { subscribe(handler) {
+      updateQueue = handler
+      return () => {}
+    } },
+  }
+  t.mock.method(api.workspaces, "create", async () => ({ agents: { create: async () => agent } }))
+  const { press, render, submit } = await startTerminal(t)
+  const item = (type, text) => receive({ type: "timeline", item: { type, text } })
+  await submit("start")
+  const spinner = activity.children[0]
+  item("assistant_message", "before")
+  press("a")
+  press("\r")
+  press("b")
+  await submit()
+  assert.deepEqual(send.mock.calls[1].arguments, ["a\nb", { activeTurnBehavior: "steer" }])
+  item("user_message", "a\nb")
+  item("assistant_message", "after")
+  assert.match(render(transcript), /before\s+❯ a\s+b\s+● after/)
+  assert.equal(activity.children[0], spinner)
+
+  editor.setText("later")
+  press("\x1b[13;2u")
+  await setImmediate()
+  assert.deepEqual(send.mock.calls[2].arguments, ["later", { activeTurnBehavior: "queue" }])
+  assert.equal(editor.getText(), "")
+  updateQueue({ items: [{ text: "later" }] })
+  assert.match(render(composer), /Queued · later/)
+  assert.doesNotMatch(render(transcript), /later/)
+  await submit("/clear")
+  assert.equal(editor.getText(), "/clear")
+  assert.equal(send.mock.callCount(), 3)
+  send.mock.mockImplementationOnce(async () => { throw new Error("Steer refused") })
+  await submit("retry")
+  assert.match(render(transcript), /Steer refused/)
+  assert.equal(editor.getText(), "retry")
+  assert.equal(activity.children[0], spinner)
+  assert.equal(editor.disableSubmit, false)
+  receive({ type: "turn_completed" })
+  updateQueue({ items: [] })
+  item("user_message", "later")
+  receive({ type: "turn_started" })
+  assert.doesNotMatch(render(composer), /later/)
+  assert.match(render(transcript), /Worked for .*\s+❯ later/)
+  assert.notEqual(activity.children[0], spinner)
+  receive({ type: "turn_completed" })
+})
+
 test("complete commands, change models, compact, and start a fresh chat", async t => {
   let receive
   const catalog = t.mock.method(daemon, "listCommands", async ({ agentId }) => ({
@@ -72,6 +129,7 @@ test("complete commands, change models, compact, and start a fresh chat", async 
   const unsubscribe = t.mock.fn()
   const create = t.mock.fn(async () => ({
     id: "agent",
+    queue: { subscribe: () => () => {} },
     timeline: { subscribe(handler) {
       receive = event => handler({ event })
       return Object.assign(unsubscribe, { ready: Promise.resolve() })
@@ -172,7 +230,9 @@ test("complete commands, change models, compact, and start a fresh chat", async 
   await choose()
   assert.equal(change.mock.callCount(), 0)
   await submit("continue")
-  assert.deepEqual(change.mock.calls[0].arguments, ["agent", {
+  const [id, { messageId, ...optionsSent }] = change.mock.calls[0].arguments
+  assert.ok(messageId)
+  assert.deepEqual([id, optionsSent], ["agent", {
     provider: "antigravity", model: "second", modeId: "accept-edits", text: "continue", attachments: [],
   }])
   receive({ type: "turn_completed", usage: { contextWindowUsedTokens: 25, contextWindowMaxTokens: 100 } })
@@ -223,6 +283,10 @@ test("continue and resume use Paseo history and send to the selected agent", asy
   })
   t.mock.method(api.agents, "ref", agent => ({
     id: agent.id,
+    queue: { subscribe(handler) {
+      handler({ items: [{ text: agent.id + " pending" }] })
+      return () => {}
+    } },
     send: text => send(agent.id, text),
     timeline: {
       subscribe(handler) {
@@ -238,10 +302,11 @@ test("continue and resume use Paseo history and send to the selected agent", asy
   assert.deepEqual(options.sort, [{ key: "updated_at", direction: "desc" }])
   assert.match(render(status), /my-model high 40%/)
   assert.match(render(transcript), /latest question/)
+  assert.match(render(composer), /Queued · latest pending/)
   assert.match(render(transcript), /reply continued/)
   assert.equal(render(transcript).match(/reply/g).length, 1)
   assert.equal(send.mock.callCount(), 0)
-  assert.equal(editor.disableSubmit, true)
+  assert.equal(editor.disableSubmit, false)
   receive({ type: "turn_completed" })
   await submit("/resume")
   assert.match(render(activity), /Sidebar title/)
@@ -266,6 +331,8 @@ test("continue and resume use Paseo history and send to the selected agent", asy
   await setImmediate()
   assert.deepEqual(unsubscribed, ["older", "latest"])
   assert.match(render(transcript), /older question/)
+  assert.match(render(composer), /Queued · older pending/)
+  assert.doesNotMatch(render(composer), /latest pending/)
   assert.doesNotMatch(render(transcript), /latest question/)
   assert.match(render(status), /older-model/)
   receive({ type: "turn_completed" })
@@ -274,6 +341,38 @@ test("continue and resume use Paseo history and send to the selected agent", asy
   assert.equal(change.mock.callCount(), 0)
   assert.equal(create.mock.callCount(), 0)
   receive({ type: "turn_completed" })
+})
+
+test("show prompts from another client in order and ignore delayed echoes by id", async t => {
+  let receive
+  const send = t.mock.fn(async () => {})
+  const agent = {
+    id: "shared", send, queue: { subscribe: () => () => {} },
+    timeline: {
+      subscribe(handler) {
+        receive = event => handler({ agentId: "shared", event })
+        return Object.assign(() => {}, { ready: Promise.resolve() })
+      },
+    },
+  }
+  t.mock.method(api.workspaces, "create", async () => ({ agents: { create: async () => agent } }))
+  const { submit, render } = await startTerminal(t)
+  const push = item => receive({ type: "timeline", item })
+  await submit("same prompt")
+  const { messageId } = send.mock.calls[0].arguments[1]
+  receive({ type: "turn_completed" })
+  await submit("second prompt")
+  push({ type: "user_message", text: "same prompt", clientMessageId: messageId })
+  push({ type: "assistant_message", text: "before" })
+  const remote = { type: "user_message", text: "same prompt", clientMessageId: "gui" }
+  push(remote)
+  push(remote)
+  push({ type: "assistant_message", text: "after" })
+  push({ type: "user_message", text: "", messageId: "image" })
+  receive({ type: "turn_completed" })
+  const output = render(transcript)
+  assert.equal(output.match(/same prompt/g).length, 2)
+  assert.match(output, /second prompt.*before.*same prompt.*after.*\[Image\]/s)
 })
 
 test("continue leaves the composer ready when the folder has no chats", async t => {

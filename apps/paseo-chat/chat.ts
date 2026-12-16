@@ -10,7 +10,7 @@ import { Permission } from "./permissions.ts"
 import { ChatPicker } from "./resume.ts"
 import { mode, Session, type SessionHandlers, target, upload } from "./session.ts"
 import { clean, color } from "./style.ts"
-import { activity, composer, editor, Spinner, status, transcript, ui } from "./ui.ts"
+import { activity, composer, editor, queueLines, Spinner, status, transcript, ui } from "./ui.ts"
 
 function warn(error: unknown) {
   transcript.message(color.red(clean(String(error))))
@@ -28,6 +28,7 @@ export async function startChat(args = process.argv.slice(2)) {
   let picker: ModelPicker | ChatPicker | undefined
   let turn: ReturnType<typeof startTurn> | undefined
   let paste: ImagePaste | undefined
+  let followUp: AbortController | undefined
   const permissions = new Map<string, Permission>()
 
   function receiveImage(data: string) {
@@ -45,8 +46,11 @@ export async function startChat(args = process.argv.slice(2)) {
   function showActivity() {
     const next = permissions.values().next().value
     composer.clear()
-    if (!next?.form && !(picker instanceof ChatPicker)) composer.addChild(editor)
-    editor.disableSubmit = Boolean(turn || next || picker)
+    if (!next?.form && !(picker instanceof ChatPicker)) {
+      composer.addChild({ render: width => queueLines(session.queue, width), invalidate() {} })
+      composer.addChild(editor)
+    }
+    editor.disableSubmit = Boolean(turn?.preparation || followUp || next || picker)
     activity.clear()
     const panel = next ?? picker ?? turn?.spinner
     if (panel) activity.addChild(panel)
@@ -84,7 +88,11 @@ export async function startChat(args = process.argv.slice(2)) {
     const current = turn
     if (paste) {
       paste = undefined
-    } else if (!current) {
+      return
+    }
+    // an image upload must not restart the conversation after a stop.
+    followUp?.abort()
+    if (!current) {
       if (!permissions.size) editor.clearDraft()
     } else if (current.preparation) {
       current.spinner.setMessage("Interrupting…")
@@ -104,7 +112,9 @@ export async function startChat(args = process.argv.slice(2)) {
   }
 
   function showItem(item: AgentTimelineItem) {
-    if (item.type === "assistant_message") {
+    if (item.type === "user_message") {
+      transcript.userMessage(item.text || "[Image]", item.clientMessageId ?? item.messageId)
+    } else if (item.type === "assistant_message") {
       transcript.assistant(item.text, item.messageId)
     } else if (item.type === "compaction") {
       transcript.endTurn()
@@ -178,7 +188,7 @@ export async function startChat(args = process.argv.slice(2)) {
   }
 
   const handlers: SessionHandlers = {
-    receive, warn, watch: id => status.watch(id),
+    receive, warn, watch: id => status.watch(id), redraw: () => ui.requestRender(),
     child(child) {
       transcript.tool(child)
       turn?.spinner.showAgents(session.running.values())
@@ -209,10 +219,8 @@ export async function startChat(args = process.argv.slice(2)) {
       status.updateContext(chat.lastUsage)
       if (history.hasOlder) transcript.message(color.dim("Showing recent turns"))
       for (const { item } of history.entries) {
-        if (item.type === "user_message") {
-          transcript.endTurn()
-          transcript.userMessage(item.text || "[Image]")
-        } else showItem(item)
+        if (item.type === "user_message") transcript.endTurn()
+        showItem(item)
       }
       for (const child of next.running.values()) transcript.tool(child)
       if (chat.status === "running" || chat.activeTurn) startTurn()
@@ -257,24 +265,53 @@ export async function startChat(args = process.argv.slice(2)) {
       const commands = await editor.completions.providerCommands()
       if (!commands.some(c => c.name === "compact")) return transcript.message(color.gray("This provider doesn't support /compact"))
       // codex handles /compact outside a turn.
-      transcript.userMessage(text)
-      await session.agent.send(text)
+      const messageId = crypto.randomUUID()
+      transcript.userMessage(text, messageId)
+      await session.agent.send(text, { messageId })
     } finally {
       showActivity()
     }
   }
 
-  async function send(prompt: string) {
-    const { text, images, display } = editor.takeImages(prompt)
+  async function send(prompt: string, activeTurnBehavior: "steer" | "queue" = "steer") {
+    paste = undefined
+    const { text, images, display, restore } = editor.takeImages(prompt)
     if (!text && !images.length) return
     if (!images.length) {
-      if (text === "/clear") return clearChat()
-      if (text === "/resume") return resume()
-      if (text === "/model") return chooseModel()
-      if (/^\/compact(?:\s|$)/.test(text)) return compact(text)
+      function whenIdle(command: () => void | Promise<void>) {
+        if (!turn) return command()
+        restore()
+        return transcript.message(color.dim("Wait for the turn to finish before running this command"))
+      }
+      if (text === "/clear") return whenIdle(clearChat)
+      if (text === "/resume") return whenIdle(resume)
+      if (text === "/model") return whenIdle(chooseModel)
+      if (/^\/compact(?:\s|$)/.test(text)) return whenIdle(() => compact(text))
     }
     editor.addToHistory(text)
-    transcript.userMessage(display)
+    if (turn && session.agent) {
+      const agent = session.agent
+      followUp = new AbortController()
+      const { signal } = followUp
+      showActivity()
+      try {
+        const attachments = images.length ? await upload(images, signal) : []
+        signal.throwIfAborted()
+        await agent.send(text, { activeTurnBehavior, ...(attachments.length ? { attachments } : {}) })
+      } catch (error) {
+        if (!followUp) return
+        restore()
+        if (!signal.aborted) warn(error)
+      } finally {
+        if (followUp) {
+          followUp = undefined
+          showActivity()
+        }
+      }
+      return
+    }
+    const messageId = crypto.randomUUID()
+    transcript.userMessage(display, messageId)
     const preparation = new AbortController()
     const current = startTurn(preparation)
     const { signal } = preparation
@@ -288,12 +325,13 @@ export async function startChat(args = process.argv.slice(2)) {
       signal.throwIfAborted()
       current.preparation = undefined
       if (model.provider !== session.provider) {
-        await daemon.switchAgentProvider(agent.id, { ...model, modeId: mode(model), text, attachments })
+        await daemon.switchAgentProvider(agent.id, { ...model, modeId: mode(model), text, attachments, messageId })
         session.provider = model.provider
         editor.setCommandSource(model, agent.id)
       } else {
-        await agent.send(text, attachments.length ? { attachments } : undefined)
+        await agent.send(text, { messageId, ...(attachments.length ? { attachments } : {}) })
       }
+      if (turn === current) showActivity()
     } catch (error) {
       if (turn !== current) return
       if (signal.aborted) transcript.message(color.dim("Interrupted"))
@@ -304,6 +342,8 @@ export async function startChat(args = process.argv.slice(2)) {
 
   function exit(error?: unknown) {
     paste = undefined
+    followUp?.abort()
+    followUp = undefined
     turn?.preparation?.abort()
     turn?.spinner.stop()
     turn = undefined
@@ -333,7 +373,9 @@ export async function startChat(args = process.argv.slice(2)) {
       })
     } else if (matchesKey(data, keys.interrupt)) void interrupt()
     else if (next?.handleKey(data)) return true
-    else if (matchesKey(data, keys.pasteImage)) {
+    else if (turn && matchesKey(data, keys.queue)) {
+      if (!editor.disableSubmit && !isKeyRepeat(data)) editor.submitWith(text => void send(text, "queue").catch(warn))
+    } else if (matchesKey(data, keys.pasteImage)) {
       if (!isKeyRepeat(data)) {
         paste = new ImagePaste()
         ui.terminal.write(paste.request)
@@ -346,10 +388,7 @@ export async function startChat(args = process.argv.slice(2)) {
   await daemon.connect()
   clearChat()
   showActivity()
-  editor.onSubmit = text => {
-    paste = undefined
-    void send(text).catch(warn)
-  }
+  editor.onSubmit = text => void send(text).catch(warn)
   const stopInput = ui.addInputListener(data => {
     if (!isKeyRelease(data) && handleKey(data)) return { consume: true }
   })

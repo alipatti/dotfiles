@@ -114,7 +114,7 @@ test("repeat short pastes and start a new paste after moving the cursor", t => {
 })
 
 test("send multiline prompts to one agent and interrupt a follow-up", async t => {
-  let press, receive, providerUpdate, managedUpdate, usageUpdate, agentUpdate
+  let press, receive, providerUpdate, managedUpdate, usageUpdate, agentUpdate, messageId
   t.mock.method(api, "observeEvents", ([event]) => ({
     subscribe({ update }) {
       if (event === "status.usage_report_changed") usageUpdate = update
@@ -146,13 +146,17 @@ test("send multiline prompts to one agent and interrupt a follow-up", async t =>
   const sent = []
   const create = t.mock.fn(async () => ({
     id: "test",
+    queue: { subscribe: () => () => {} },
     timeline: {
       subscribe(handler) {
         receive = handler
         return Object.assign(() => {}, { ready: Promise.resolve() })
       },
     },
-    send: async (text, options) => sent.push(options ? { text, ...options } : text),
+    send: async (text, { messageId: id, ...options }) => {
+      messageId = id
+      sent.push(Object.keys(options).length ? { text, ...options } : text)
+    },
   }))
   const createWorkspace = t.mock.method(api.workspaces, "create", async () => ({ agents: { create } }))
   t.mock.method(daemon, "connect", async () => {})
@@ -179,6 +183,8 @@ test("send multiline prompts to one agent and interrupt a follow-up", async t =>
   press("\x1b[13;5u")
   await setImmediate()
   assert.deepEqual(sent, ["a\nb"])
+  assert.ok(messageId)
+  receive({ event: { type: "timeline", item: { type: "user_message", text: "a\nb", clientMessageId: messageId } } })
   assert.deepEqual(createWorkspace.mock.calls[0].arguments[0], {
     source: { kind: "directory", path: process.cwd() },
     firstAgentContext: { prompt: "a\nb" },
@@ -473,9 +479,21 @@ test("send multiline prompts to one agent and interrupt a follow-up", async t =>
   })
   assert.match(output(), /what do you see \[Image #2\]\[Image #1\]/)
   assert.doesNotMatch(draft(), /Image #/)
-  receive({ event: { type: "turn_completed" } })
-
   paste()
+  press("\x1b[13;2u")
+  await setImmediate()
+  assert.deepEqual(sent.at(-1), {
+    text: "", activeTurnBehavior: "queue", attachments: [{ ...uploaded("image"), role: "image" }],
+  })
+
+  // stopping during an upload must not start a new turn when the upload finishes.
+  const beforeStop = sent.length
+  paste()
+  press("\x1b[13;5u")
+  press("\x03")
+  receive({ event: { type: "turn_canceled" } })
+  await setImmediate()
+  assert.equal(sent.length, beforeStop)
   assert.match(draft(), /❯ \[Image #1\]\s*\n/)
   paste()
   press("\x7f")

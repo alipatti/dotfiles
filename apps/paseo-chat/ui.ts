@@ -4,11 +4,12 @@ import {
   getKeybindings, SelectList, type SelectItem, type SelectListLayoutOptions,
   type SlashCommand, truncateToWidth, setKeybindings, TUI_KEYBINDINGS,
 } from "@earendil-works/pi-tui"
+import type { PaseoAgentQueueState } from "@getpaseo/client"
 import { editorKeys, initialModel, keys, type Model } from "./config.ts"
 import { daemon } from "./daemon.ts"
 import { ChatScreen } from "./screen.ts"
 import { Status } from "./status.ts"
-import { color, prompt } from "./style.ts"
+import { clean, color, prompt } from "./style.ts"
 import { agentLabel } from "./tools.ts"
 import { Transcript } from "./transcript.ts"
 import type { Subagent } from "./subagents.ts"
@@ -124,6 +125,17 @@ class ChatPrompt extends Prompt {
   private images = new Map<string, Image>()
   completions = new ChatCompletions(initialModel)
 
+  // use the same paste expansion and draft reset as a normal submission.
+  submitWith(handler: (text: string) => void) {
+    const previous = this.onSubmit
+    this.onSubmit = handler
+    try {
+      this["submitValue"]()
+    } finally {
+      this.onSubmit = previous
+    }
+  }
+
   setCommandSource(model: Model, agentId?: string) {
     this.completions = new ChatCompletions(model, agentId)
     this.setAutocompleteProvider(this.completions)
@@ -220,12 +232,31 @@ class ChatPrompt extends Prompt {
       images.push(image)
       return ""
     }).trim()
-    this.images.clear()
-    return { text, images, display: prompt.replace(imageMarker, "$1") }
+    const markers = this.images
+    this.images = new Map()
+    const restore = () => {
+      // a new draft may have arrived while the upload was in flight.
+      if (this.getText()) return
+      this.images = markers
+      this.setText(prompt)
+    }
+    return { text, images, display: prompt.replace(imageMarker, "$1"), restore }
   }
 }
 
 export const editor = new ChatPrompt()
+
+export function queueLines(queue: PaseoAgentQueueState | undefined, width: number) {
+  if (!queue?.items.length) return []
+  const label = queue.held ? "Paused" : "Queued"
+  const lines = queue.items.slice(0, 3).map(item => {
+    const text = clean(item.text).replace(/\s+/g, " ").trim() || "[Image]"
+    return color.dim(truncateToWidth(`  ${label} · ${text}`, width))
+  })
+  if (queue.items.length > 3) lines.push(color.dim(truncateToWidth(`  +${queue.items.length - 3} more`, width)))
+  return lines
+}
+
 export const composer = new Container()
 composer.addChild(editor)
 

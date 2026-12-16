@@ -8,6 +8,7 @@ export class Transcript extends Container {
   private detail: Detail = "summary"
   private groups = new Map<string, ToolGroup>()
   private childGroups = new Map<string, ToolGroup>()
+  private userMessageIds = new Set<string>()
   private append?: (chunk: string) => void
   private messageId?: string
 
@@ -56,6 +57,7 @@ export class Transcript extends Container {
     super.clear()
     this.endTurn()
     this.childGroups.clear()
+    this.userMessageIds.clear()
     this.detail = "summary"
   }
 
@@ -64,7 +66,14 @@ export class Transcript extends Container {
     this.redraw()
   }
 
-  userMessage(text: string) {
+  userMessage(text: string, id?: string) {
+    // local submissions, history, and live updates can all carry the same prompt.
+    if (id) {
+      if (this.userMessageIds.has(id)) return
+      this.userMessageIds.add(id)
+    }
+    // split streaming replies around a steer without losing running tool calls.
+    this.append = undefined
     const first = this.children.length === 0
     const styled = clean(text).replace(/(?<!`)`([^`\n]+)`(?!`)/g, (_, code) => color.blue(code))
     const block = new Text(styled, 2, 0)

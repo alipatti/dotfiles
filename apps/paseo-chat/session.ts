@@ -1,4 +1,4 @@
-import type { PaseoAgent, PaseoAgentHandle, PaseoAgentTimelineEvent, PaseoWorkspaceHandle } from "@getpaseo/client"
+import type { PaseoAgent, PaseoAgentHandle, PaseoAgentQueueState, PaseoAgentTimelineEvent, PaseoWorkspaceHandle } from "@getpaseo/client"
 import type { Model } from "./config.ts"
 import { api, daemon } from "./daemon.ts"
 import { watchSubagents, type Subagent } from "./subagents.ts"
@@ -8,6 +8,7 @@ export type SessionHandlers = {
   child: (agent: Subagent) => void
   warn: (message: string) => void
   watch: (id: string) => () => void
+  redraw: () => void
 }
 
 export function target(model: Model) {
@@ -21,6 +22,7 @@ export class Session {
   private stopStatus?: () => void
   private created?: PaseoAgentHandle
   provider?: string
+  queue?: PaseoAgentQueueState
   readonly running = new Map<string, Subagent>()
 
   close() {
@@ -85,7 +87,12 @@ export class Session {
       })
       await timeline.ready
       signal.throwIfAborted()
+      const stopQueue = agent.queue.subscribe(queue => {
+        this.queue = queue
+        handlers.redraw()
+      }, { onError: error => handlers.warn(String(error)) })
       this.unsubscribe = () => {
+        stopQueue()
         timeline?.()
         stopChildren()
       }
