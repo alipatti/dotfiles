@@ -1,4 +1,9 @@
-{ pkgs, lib, ... }:
+{
+  config,
+  pkgs,
+  lib,
+  ...
+}:
 let
   # skip the development-only typescript binaries for every platform.
   lock = lib.importJSON ./package-lock.json;
@@ -64,7 +69,7 @@ let
             window.scroll_fractional_lines(window.screen.scrolled_by - int(value))
   '';
 in
-{
+lib.mkIf config.programs.kitty.enable {
   home.packages = [ chat ];
 
   # capture the native scroll offset before an expansion key reaches paseo.

@@ -3,10 +3,7 @@
 
 { lib, ... }:
 {
-  imports = [
-    ../apps/paseo-chat
-  ]
-  ++ lib.pipe (builtins.readDir ./.) [
+  imports = lib.pipe (builtins.readDir ./.) [
     (lib.filterAttrs (
       name: type:
       if type == "directory" then
