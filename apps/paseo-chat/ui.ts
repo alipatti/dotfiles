@@ -8,6 +8,7 @@ import type { PaseoAgentQueueState } from "@getpaseo/client"
 import { editorKeys, initialModel, keys, type Model } from "./config.ts"
 import { daemon } from "./daemon.ts"
 import { ChatScreen } from "./screen.ts"
+import type { DraftAttachment } from "./session.ts"
 import { Status } from "./status.ts"
 import { clean, color, prompt } from "./style.ts"
 import { agentLabel } from "./tools.ts"
@@ -157,12 +158,11 @@ export function createPrompt(marker?: string) {
   return new Prompt(marker)
 }
 
-type Image = { bytes: Uint8Array, mimeType: string }
 // distinguish attachments from literal "[Image #1]" in typed or pasted text.
-const imageMarker = /\u2063(\[Image #\d+\])/g
+const attachmentMarker = /\u2063(\[(?:Image|Attachment) #\d+\])/g
 
 class ChatPrompt extends Prompt {
-  private images = new Map<string, Image>()
+  private attachments = new Map<string, DraftAttachment>()
   completions = new ChatCompletions(initialModel)
 
   // use the same paste expansion and draft reset as a normal submission.
@@ -206,14 +206,14 @@ class ChatPrompt extends Prompt {
     }
 
     // pi-tui uses this private hook for cursor movement, wrapping, and deletion.
-    // merge image markers into single segments alongside its large text pastes.
+    // merge attachment markers into single segments alongside its large text pastes.
     const segment = this["segment"].bind(this)
     this["segment"] = (text: string, mode: string) => {
       const parts = segment(text, mode)
-      if (!this.images.size || !text.includes("\u2063")) return parts
+      if (!this.attachments.size || !text.includes("\u2063")) return parts
       const markers = new Map<number, string>()
-      for (const match of text.matchAll(imageMarker)) {
-        if (this.images.has(match[0])) markers.set(match.index, match[0])
+      for (const match of text.matchAll(attachmentMarker)) {
+        if (this.attachments.has(match[0])) markers.set(match.index, match[0])
       }
       const merged = []
       let end = 0
@@ -228,38 +228,39 @@ class ChatPrompt extends Prompt {
   }
 
   override render(width: number) {
-    return super.render(width).map(line => line.replace(imageMarker, "$1"))
+    return super.render(width).map(line => line.replace(attachmentMarker, "$1"))
   }
 
   clearDraft() {
-    this.images.clear()
+    this.attachments.clear()
     this.setText("")
   }
 
-  insertImage(image: Image) {
-    const marker = `\u2063[Image #${this.images.size + 1}]`
-    this.images.set(marker, image)
+  insertAttachment(image: DraftAttachment) {
+    const label = !("type" in image) || (image.type === "uploaded_file" && image.role === "image") ? "Image" : "Attachment"
+    const marker = `\u2063[${label} #${this.attachments.size + 1}]`
+    this.attachments.set(marker, image)
     this.insertTextAtCursor(marker)
   }
 
-  takeImages(prompt: string) {
-    // keep deleted images available for undo until the draft is submitted.
-    const images: Image[] = []
-    const text = prompt.replace(imageMarker, (marker, label) => {
-      const image = this.images.get(marker)
+  takeAttachments(prompt: string) {
+    // keep deleted attachments available for undo until the draft is submitted.
+    const draft: DraftAttachment[] = []
+    const text = prompt.replace(attachmentMarker, (marker, label) => {
+      const image = this.attachments.get(marker)
       if (!image) return label
-      images.push(image)
+      draft.push(image)
       return ""
     }).trim()
-    const markers = this.images
-    this.images = new Map()
+    const markers = this.attachments
+    this.attachments = new Map()
     const restore = () => {
       // a new draft may have arrived while the upload was in flight.
       if (this.getText()) return
-      this.images = markers
+      this.attachments = markers
       this.setText(prompt)
     }
-    return { text, images, display: prompt.replace(imageMarker, "$1"), restore }
+    return { text, draft, display: prompt.replace(attachmentMarker, "$1"), restore }
   }
 }
 

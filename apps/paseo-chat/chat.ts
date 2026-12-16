@@ -29,13 +29,14 @@ export async function startChat(args = process.argv.slice(2)) {
   let turn: ReturnType<typeof startTurn> | undefined
   let paste: ImagePaste | undefined
   let followUp: AbortController | undefined
+  let withdrawing = false
   const permissions = new Map<string, Permission>()
 
   function receiveImage(data: string) {
     try {
       const image = paste?.receive(data)
       if (!image) return
-      editor.insertImage(image)
+      editor.insertAttachment(image)
       ui.requestRender()
     } catch (error) {
       warn(`Image paste failed: ${error}`)
@@ -50,7 +51,7 @@ export async function startChat(args = process.argv.slice(2)) {
       composer.addChild({ render: width => queueLines(session.queue, width), invalidate() {} })
       composer.addChild(editor)
     }
-    editor.disableSubmit = Boolean(turn?.preparation || followUp || next || picker)
+    editor.disableSubmit = Boolean(turn?.preparation || followUp || withdrawing || next || picker)
     activity.clear()
     const panel = next ?? picker ?? turn?.spinner
     if (panel) activity.addChild(panel)
@@ -277,9 +278,9 @@ export async function startChat(args = process.argv.slice(2)) {
 
   async function send(prompt: string, activeTurnBehavior: "steer" | "queue" = "steer") {
     paste = undefined
-    const { text, images, display, restore } = editor.takeImages(prompt)
-    if (!text && !images.length) return
-    if (!images.length) {
+    const { text, draft, display, restore } = editor.takeAttachments(prompt)
+    if (!text && !draft.length) return
+    if (!draft.length) {
       function whenIdle(command: () => void | Promise<void>) {
         if (!turn) return command()
         restore()
@@ -297,7 +298,7 @@ export async function startChat(args = process.argv.slice(2)) {
       const { signal } = followUp
       showActivity()
       try {
-        const attachments = images.length ? await upload(images, signal) : []
+        const attachments = draft.length ? await upload(draft, signal) : []
         signal.throwIfAborted()
         await agent.send(text, { activeTurnBehavior, ...(attachments.length ? { attachments } : {}) })
       } catch (error) {
@@ -323,7 +324,7 @@ export async function startChat(args = process.argv.slice(2)) {
         agent = await session.open(text || display, model, signal, handlers)
         editor.setCommandSource(model, agent.id)
       }
-      const attachments = images.length ? await upload(images, signal) : []
+      const attachments = draft.length ? await upload(draft, signal) : []
       signal.throwIfAborted()
       current.preparation = undefined
       if (model.provider !== session.provider) {
@@ -339,6 +340,28 @@ export async function startChat(args = process.argv.slice(2)) {
       if (signal.aborted) transcript.message(color.dim("Interrupted"))
       else warn(error)
       finish()
+    }
+  }
+
+  async function editQueued(messageId: string) {
+    const agent = session.agent
+    if (!agent) return
+    withdrawing = true
+    showActivity()
+    try {
+      const result = await agent.queue.withdraw(messageId)
+      if (session.agent !== agent) return
+      if (!result.withdrawn) {
+        return warn(result.reason === "already_dispatching" ? "Message is already sending" : "Message is no longer queued")
+      }
+      const { text, attachments } = result.item
+      // preserve any typing that arrived while waiting for paseo.
+      if (editor.getText()) editor.insertTextAtCursor("\n")
+      editor.insertTextAtCursor(text)
+      for (const attachment of attachments ?? []) editor.insertAttachment(attachment)
+    } finally {
+      withdrawing = false
+      if (session.agent === agent) showActivity()
     }
   }
 
@@ -375,7 +398,11 @@ export async function startChat(args = process.argv.slice(2)) {
       })
     } else if (matchesKey(data, keys.interrupt)) void interrupt()
     else if (next?.handleKey(data)) return true
-    else if (turn && matchesKey(data, keys.queue)) {
+    else if (matchesKey(data, "up") && !editor.getText() && !editor.isShowingAutocomplete()) {
+      const item = session.queue?.items.findLast(item => item.sender.kind === "user" && item.state === "queued")
+      if (!item && !withdrawing) return false
+      if (item && !editor.disableSubmit && !isKeyRepeat(data)) void editQueued(item.id).catch(warn)
+    } else if (turn && matchesKey(data, keys.queue)) {
       if (!editor.disableSubmit && !isKeyRepeat(data)) editor.submitWith(text => void send(text, "queue").catch(warn))
     } else if (matchesKey(data, keys.pasteImage)) {
       if (!isKeyRepeat(data)) {

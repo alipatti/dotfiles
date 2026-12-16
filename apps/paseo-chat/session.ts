@@ -1,4 +1,4 @@
-import type { PaseoAgent, PaseoAgentHandle, PaseoAgentQueueState, PaseoAgentTimelineEvent, PaseoWorkspaceHandle } from "@getpaseo/client"
+import type { PaseoAgent, PaseoAgentHandle, PaseoAgentQueueItem, PaseoAgentQueueState, PaseoAgentTimelineEvent, PaseoWorkspaceHandle } from "@getpaseo/client"
 import type { Model } from "./config.ts"
 import { api, daemon } from "./daemon.ts"
 import { watchSubagents, type Subagent } from "./subagents.ts"
@@ -113,10 +113,16 @@ export function mode(model: Model) {
   return model.provider === "antigravity" ? "accept-edits" : undefined
 }
 
-export async function upload(images: { bytes: Uint8Array, mimeType: string }[], signal: AbortSignal) {
+export type DraftAttachment = { bytes: Uint8Array, mimeType: string } | NonNullable<PaseoAgentQueueItem["attachments"]>[number]
+
+export async function upload(draft: DraftAttachment[], signal: AbortSignal) {
   const attachments = []
-  for (const image of images) {
+  for (const image of draft) {
     signal.throwIfAborted()
+    if ("type" in image) {
+      attachments.push(image)
+      continue
+    }
     const { file, error } = await daemon.uploadFile({ fileName: "image." + image.mimeType.slice(6), ...image })
     if (!file || error) throw new Error(error || "Image upload failed")
     attachments.push({ ...file, role: "image" as const })

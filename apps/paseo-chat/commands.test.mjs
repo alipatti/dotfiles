@@ -107,6 +107,62 @@ test("steer a running turn and show queued messages until Paseo delivers them", 
   receive({ type: "turn_completed" })
 })
 
+test("up withdraws the newest queued user message for editing in an empty prompt", async t => {
+  let updateQueue, receive
+  const send = t.mock.fn(async () => {})
+  const withdraw = t.mock.fn()
+  const agent = {
+    id: "agent", send,
+    timeline: { subscribe(handler) {
+      receive = event => handler({ event })
+      return Object.assign(() => {}, { ready: Promise.resolve() })
+    } },
+    queue: { withdraw, subscribe(handler) {
+      updateQueue = handler
+      return () => {}
+    } },
+  }
+  t.mock.method(api.workspaces, "create", async () => ({ agents: { create: async () => agent } }))
+  const { press, render, submit } = await startTerminal(t)
+  await submit("start")
+  const up = "\x1b[A"
+  const first = { id: "1", text: "first", state: "queued", sender: { kind: "user" } }
+  const image = { type: "uploaded_file", id: "file", role: "image" }
+  const last = { ...first, id: "2", text: "second\nline", attachments: [image] }
+  const notice = { ...first, id: "3", sender: { kind: "agent_notification" } }
+  updateQueue({ items: [first, last, notice] })
+  editor.setText("my\ndraft")
+  press(up)
+  assert.equal(editor.getCursor().line, 0)
+  assert.equal(withdraw.mock.callCount(), 0)
+  editor.clearDraft()
+
+  const pending = Promise.withResolvers()
+  withdraw.mock.mockImplementationOnce(() => pending.promise)
+  press(up)
+  updateQueue({ items: [first, notice] })
+  press(up)
+  assert.deepEqual(withdraw.mock.calls.map(call => call.arguments), [["2"]])
+  assert.equal(editor.getText(), "")
+  pending.resolve({ withdrawn: true, item: last })
+  await setImmediate()
+  assert.match(render(composer), /second\s+line\[Image #1\]/)
+  press("!")
+  await submit()
+  assert.deepEqual(send.mock.calls[1].arguments, ["second\nline!", { activeTurnBehavior: "steer", attachments: [image] }])
+
+  withdraw.mock.mockImplementationOnce(async () => ({ withdrawn: false, reason: "already_dispatching" }))
+  press(up)
+  await setImmediate()
+  assert.equal(editor.getText(), "")
+  assert.match(render(transcript), /already sending/)
+  assert.equal(editor.disableSubmit, false)
+  receive({ type: "turn_completed" })
+  updateQueue({ items: [] })
+  press(up)
+  assert.equal(editor.getText(), "second\nline!")
+})
+
 test("complete commands, change models, compact, and start a fresh chat", async t => {
   let receive
   const catalog = t.mock.method(daemon, "listCommands", async ({ agentId }) => ({
