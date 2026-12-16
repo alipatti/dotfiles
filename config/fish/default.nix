@@ -36,7 +36,6 @@ in
       ca = "claude agents";
 
       # other
-      vim = "nvim";
       ipy = "ipython";
       ssh.function = "ssh_abbr";
       ksf = "kitten ssh fridge";

@@ -7,7 +7,6 @@
     slack
     spotify
     prismlauncher
-    trashy
     wl-clipboard # clipboard for the tailscale systray
     gcc # rustup toolchains and uv sdists need a c compiler
   ];

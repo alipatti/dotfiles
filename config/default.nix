@@ -3,7 +3,10 @@
 
 { lib, ... }:
 {
-  imports = lib.pipe (builtins.readDir ./.) [
+  imports = [
+    ../home/server.nix
+  ]
+  ++ lib.pipe (builtins.readDir ./.) [
     (lib.filterAttrs (
       name: type:
       if type == "directory" then

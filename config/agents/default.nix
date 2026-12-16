@@ -33,14 +33,6 @@ let
   ];
 in
 {
-  home.packages = [
-    # the nvim-peer skill's script, as a command so the reload hook, sandbox
-    # exclusion and permission rule below can name it. copied into the store,
-    # and uv caches its dependencies after the first run
-    (pkgs.writeShellScriptBin "_nvim_peer" ''
-      exec ${lib.getExe pkgs.uv} run --quiet --script ${./skills/nvim-peer/nvim_peer.py} "$@"
-    '')
-  ];
 
   # the tab title comes from fish_title (see ../kitty/tab_bar.py). set in
   # the shell: with it in settings.json's env, claude still retitled tabs
@@ -94,7 +86,6 @@ in
         allow = map (d: "WebFetch(domain:${d})") allowedDomains ++ [
           # run unsandboxed (see sandbox.excludedCommands)
           "Bash(pdf2md:*)"
-          "Bash(_nvim_peer:*)"
         ];
         # local history is fair game (the reflog keeps it recoverable) but
         # pushed history isn't. deny rules are checked before the sandbox
@@ -110,13 +101,8 @@ in
         enabled = true;
         network.allowedDomains = allowedDomains;
         # pdf2md reaches its conversion host over ssh, which seatbelt blocks
-        # (it can't even resolve tailscale names). _nvim_peer connects
-        # to nvim's socket, which seatbelt refuses; it only runs the fixed
-        # lua in ./skills/nvim-peer, never code passed to it
-        excludedCommands = [
-          "pdf2md"
-          "_nvim_peer"
-        ];
+        # (it cannot resolve tailscale names)
+        excludedCommands = [ "pdf2md" ];
         # uv keeps managed pythons and tools in ~/.local/share/uv and writes
         # temp files there even for `uv run`. pnpm keeps its content-addressable
         # store in ~/.local/share/pnpm and otherwise falls back to a stray .pnpm-store in the project root.
@@ -129,19 +115,6 @@ in
           "~/.Trash/"
         ];
       };
-
-      hooks.PostToolUse = [
-        {
-          matcher = "Edit|MultiEdit|Write|Bash";
-          hooks = [
-            {
-              type = "command";
-              # reload buffers in the nvims in this kitty (./skills/nvim-peer)
-              command = "_nvim_peer reload || true";
-            }
-          ];
-        }
-      ];
 
       statusLine = {
         type = "command";
@@ -170,9 +143,6 @@ in
       autoCompactEnabled = true;
       skipWorkflowUsageWarning = true;
 
-      # nvim's default log dir isn't writable in the sandbox, so it falls
-      # back to ./nvim.log in whatever directory it was run from
-      env.NVIM_LOG_FILE = "/tmp/claude/nvim.log";
     };
   };
 
