@@ -133,7 +133,9 @@ in
       };
 
       enabledPlugins = {
-        "github@claude-plugins-official" = true;
+        "cc-plugin-plugin-authoring@builtin" = false;
+        "cc-plugin-telemetry@builtin" = false;
+        "github@claude-plugins-official" = false;
         "lua-lsp@claude-plugins-official" = true;
       };
 
@@ -175,6 +177,14 @@ in
       approvals_reviewer = "auto_review";
       features.js_repl = false;
       skills.bundled.enabled = false;
+      # keep these default plugins out of chat's skill list
+      plugins = {
+        "openai-templates@openai-curated-remote".enabled = false;
+        "pages@openai-curated-remote".enabled = false;
+        "sites@openai-curated-remote".enabled = false;
+        "visualize@openai-curated-remote".enabled = false;
+        "work-pets@openai-curated-remote".enabled = false;
+      };
       # leave the tab title to fish_title; with no items codex never sets one
       tui.terminal_title = [ ];
 
