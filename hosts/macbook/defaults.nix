@@ -49,7 +49,7 @@
 
       persistent-apps = [
         { app = "/Users/ali/Applications/Home Manager Apps/kitty.app"; }
-        { app = "/Applications/Claude.app"; }
+        { app = "/Applications/Nix Apps/Paseo.app"; }
         { app = "/System/Cryptexes/App/System/Applications/Safari.app"; }
         { app = "/System/Applications/Calendar.app"; }
         { app = "/System/Applications/Reminders.app"; }

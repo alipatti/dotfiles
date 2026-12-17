@@ -7,7 +7,6 @@
     zoom-us
     spotify
     whatsapp-for-mac
-    chatgpt
     # same revision as the daemons in config/paseo and on fridge
     # TODO: use pkgs.paseo-desktop once https://github.com/NixOS/nixpkgs/pull/587943 merges
     self.inputs.paseo.packages.${stdenv.hostPlatform.system}.desktop

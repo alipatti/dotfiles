@@ -9,8 +9,6 @@
     # uninstall anything not listed here, but keep its data ("zap" deletes it)
     onActivation.cleanup = "uninstall";
 
-    casks = [ "claude" ];
-
     # mac app store apps, installed with mas. needs an app store sign-in, and
     # unlike casks, apps removed from this list are not uninstalled
     masApps = {
