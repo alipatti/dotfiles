@@ -151,9 +151,17 @@ export class Session {
   }
 }
 
-// agy's daemon default is full access. match the subagent preset instead.
+// each provider's closest mode to "a reviewer approves, the user isn't asked",
+// same as the subagent presets. the daemon doesn't apply a default itself:
+// an unset mode gives claude "default" (ask for everything) and agy full access.
+const modes: Record<string, string> = {
+  antigravity: "accept-edits",
+  claude: "auto",
+  codex: "auto-review",
+}
+
 function mode(model: Model) {
-  return model.provider === "antigravity" ? "accept-edits" : undefined
+  return modes[model.provider]
 }
 
 export type DraftAttachment = { bytes: Uint8Array, mimeType: string } | NonNullable<PaseoAgentQueueItem["attachments"]>[number]
