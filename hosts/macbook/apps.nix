@@ -1,4 +1,9 @@
-{ self, pkgs, ... }:
+{
+  config,
+  self,
+  pkgs,
+  ...
+}:
 
 {
   environment.systemPackages = with pkgs; [
@@ -25,7 +30,12 @@
 
   # sign in to the app store first. leave updates to the app store.
   system.activationScripts.postActivation.text = ''
-    installed=$(${pkgs.mas}/bin/mas list)
+    # activation clears sudo_uid, so run mas as the app store user
+    run_mas() {
+      sudo -u ${config.system.primaryUser} -H ${pkgs.mas}/bin/mas "$@"
+    }
+
+    installed=$(run_mas list)
     install_app_store_app() {
       local id
       for id in "$@"; do
@@ -33,7 +43,7 @@
           return 0
         fi
       done
-      ${pkgs.mas}/bin/mas install "$1"
+      run_mas install "$1"
     }
 
     install_app_store_app 1544743900 # hush
