@@ -1,11 +1,11 @@
 import { execFile } from "node:child_process"
 import { promisify } from "node:util"
-import { stripTerminalSequences, Text, type TUI, visibleWidth } from "@earendil-works/pi-tui"
+import { stripTerminalSequences, Text, type TUI } from "@earendil-works/pi-tui"
 import type { PaseoAgent } from "@getpaseo/client"
 import { UsageReportChangedStatusPayloadSchema, type UsageReportEntry } from "@getpaseo/protocol/messages"
 import { initialModel, type Model } from "./config.ts"
 import { api, daemon } from "./daemon.ts"
-import { color, providerIcons } from "./style.ts"
+import { providerIcons } from "./style.ts"
 
 const run = promisify(execFile)
 
@@ -22,20 +22,13 @@ export function formatPrompt(stdout: string) {
   // starship renders $fill as a separately styled space at minimum width.
   return stdout.trim().split("\n")[0]
     .split(/\x1b\[[\d;]+m +\x1b\[0m/, 2)
-    .filter(part => stripTerminalSequences(part).trim())
-    .map(part => part
-      .replace(/\x1b\[(?!(?:0|3[12]|9[12])m)[0-9;]*m/g, "")
-      .replaceAll("\x1b[0m", "\x1b[39m")
-      .trim())
+    .map(part => stripTerminalSequences(part).trim())
+    .filter(Boolean)
     .join(" | ")
 }
 
 function percent(value: number) {
-  const rounded = Math.round(value)
-  const shown = rounded + "%"
-  if (rounded >= 90) return color.red(shown)
-  if (rounded >= 75) return color.yellow(shown)
-  return shown
+  return Math.round(value) + "%"
 }
 
 function tokens(count: number) {
@@ -81,9 +74,7 @@ export class Status extends Text {
     const limits = [...this.reports.values()].flatMap(usage).join(" | ")
     const { model, thinkingOptionId } = this.selection
     const agent = [`󰚩 ${model}`, thinkingOptionId, this.context].filter(Boolean).join(" ")
-    const combined = [agent, limits].filter(Boolean).join(" | ")
-    const info = visibleWidth(combined) <= width - 4 ? [combined] : [agent, limits]
-    this.setText([this.prompt, ...info].filter(Boolean).map(line => color.gray(line)).join("\n"))
+    this.setText([this.prompt, agent, limits].filter(Boolean).join("\n"))
     return super.render(width)
   }
 

@@ -33,11 +33,10 @@ test("explain connection failures before starting the terminal", async t => {
 
 test("replace starship fill with a bar only when both sides have content", () => {
   const left = "\n\x1b[1;36mmy project\x1b[0m \x1b[1;30m \x1b[0m"
-  const right = "\x1b[97mmain \x1b[32m+3\x1b[0m"
+  const right = "\x1b[97mmain \x1b[32m+3\x1b[0m \x1b[31m-1\x1b[0m"
   const line = formatPrompt(left + right + "\n❯")
-  assert.equal(stripTerminalSequences(line), "my project | main +3")
-  assert.match(line, /\x1b\[32m\+3/)
-  assert.equal(stripTerminalSequences(formatPrompt(left + "\n❯")), "my project")
+  assert.equal(line, "my project | main +3 -1")
+  assert.equal(formatPrompt(left + "\n❯"), "my project")
 })
 
 test("pull scrollback into the gap after a panel shrinks in kitty", t => {
@@ -212,7 +211,7 @@ test("send multiline prompts to one agent and interrupt a follow-up", async t =>
   assert.doesNotMatch(footer(), /Other/)
   const lastUsage = { contextWindowUsedTokens: 168000, contextWindowMaxTokens: 258400 }
   agentUpdate({ type: "agent_update", payload: { kind: "upsert", agent: { id: "test", model: "Gemini", lastUsage } } })
-  assert.match(footer(), /Gemini 65% \(258k\) \|  17%/)
+  assert.match(footer(), /Gemini 65% \(258k\) *\n * 17%/)
   const updated = structuredClone(report)
   updated.report.windows[0].usedPct = 22
   usageUpdate({ type: "status", payload: { status: "usage_report_changed", report: updated } })
@@ -222,8 +221,11 @@ test("send multiline prompts to one agent and interrupt a follow-up", async t =>
     report: { status: "available", windows: [{ id: "week", label: "Weekly", shortLabel: "wk", usedPct: 95 }] },
   }
   usageUpdate({ type: "status", payload: { status: "usage_report_changed", report: weekly } })
-  assert.match(status.render(120).join("\n"), /\x1b\[90m.*Gemini.* 22% \|  \x1b\[31m95%\x1b\[39m/)
-  assert.match(status.render(34).join("\n"), /\x1b\[90m 22% \|  \x1b\[31m95%\x1b\[39m/)
+  for (const width of [120, 34]) {
+    const rendered = status.render(width).join("\n")
+    assert.equal(rendered, stripTerminalSequences(rendered))
+    assert.match(rendered, / 22% \|  95%/)
+  }
   const lines = transcript.render(80)
   assert.equal(lines[0], editor.render(80)[0])
   assert.deepEqual(lines.map(line => stripTerminalSequences(line).trimEnd()), ["─".repeat(80), "❯ a", "  b"])
