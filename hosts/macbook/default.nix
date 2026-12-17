@@ -1,13 +1,12 @@
 # everything here runs as root at `darwin-rebuild switch`
 
-{ self, lib, ... }:
+{ self, ... }:
 
 {
   imports = [
     ../shared.nix
     self.inputs.home-manager.darwinModules.home-manager
     ./apps.nix
-    ./homebrew.nix
     ./notunes.nix
     ./defaults.nix
   ];
@@ -16,10 +15,6 @@
   system.stateVersion = 7;
 
   home-manager.users.ali.imports = [ ../../home/darwin.nix ];
-
-  # the nix fish doesn't run macos's path_helper, so add brew's bin ourselves.
-  # after nix's own paths so nix packages win
-  environment.systemPath = lib.mkAfter [ "/opt/homebrew/bin" ];
 
   # must match the key in flake.nix for `darwin-rebuild --flake ~/.dotfiles`
   networking.hostName = "macbook";
@@ -31,7 +26,7 @@
 
   security.pam.services.sudo_local.touchIdAuth = true;
 
-  # user that options like defaults and homebrew apply to
+  # user that defaults apply to
   system.primaryUser = "ali";
 
   # nix-darwin has to "own" the user to be allowed to set its shell (in

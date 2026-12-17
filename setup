@@ -22,10 +22,6 @@ if [ "$(uname)" = Darwin ]; then
         . /nix/var/nix/profiles/default/etc/profile.d/nix-daemon.sh
     fi
 
-    if [ ! -x /opt/homebrew/bin/brew ]; then
-        NONINTERACTIVE=1 /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
-    fi
-
     if command -v darwin-rebuild >/dev/null; then
         sudo darwin-rebuild switch --flake ".#$host"
     else
