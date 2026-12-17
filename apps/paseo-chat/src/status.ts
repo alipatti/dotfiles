@@ -5,7 +5,7 @@ import type { PaseoAgent } from "@getpaseo/client"
 import { UsageReportChangedStatusPayloadSchema, type UsageReportEntry } from "@getpaseo/protocol/messages"
 import { initialModel, type Model } from "./config.ts"
 import { api, daemon } from "./daemon.ts"
-import { providerIcons } from "./style.ts"
+import { color, providerIcons } from "./style.ts"
 
 const run = promisify(execFile)
 
@@ -75,7 +75,7 @@ export class Status extends Text {
     const limits = [...this.reports.values()].flatMap(usage).join(" | ")
     const { model, thinkingOptionId } = this.selection
     const agent = [`󰚩 ${model}`, thinkingOptionId, this.context].filter(Boolean).join(" ")
-    this.setText([this.prompt, agent, limits].filter(Boolean).join("\n"))
+    this.setText([this.prompt, agent, limits].filter(Boolean).map(line => color.gray(line)).join("\n"))
     return super.render(width)
   }
 

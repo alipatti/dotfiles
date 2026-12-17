@@ -244,9 +244,9 @@ test("send multiline prompts to one agent and interrupt a follow-up", async t =>
   }
   usageUpdate({ type: "status", payload: { status: "usage_report_changed", report: weekly } })
   for (const width of [120, 34]) {
-    const rendered = status.render(width).join("\n")
-    assert.equal(rendered, stripTerminalSequences(rendered))
-    assert.match(rendered, / 22% \|  95%/)
+    const rendered = status.render(width)
+    for (const line of rendered) assert.match(line, /^ *\x1b\[90m[^\x1b]+\x1b\[39m *$/)
+    assert.match(rendered.join("\n"), / 22% \|  95%/)
   }
   const lines = transcript.render(80)
   assert.equal(lines[0], editor.render(80)[0])
