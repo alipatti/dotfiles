@@ -8,6 +8,7 @@
     self.inputs.home-manager.darwinModules.home-manager
     ./apps.nix
     ./homebrew.nix
+    ./notunes.nix
     ./defaults.nix
   ];
 
