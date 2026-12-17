@@ -4,6 +4,22 @@ import { api } from "./daemon.ts"
 import { color } from "./style.ts"
 import { createPicker, ui } from "./ui.ts"
 
+async function availableProviders() {
+  const snapshot = await api.providers.waitForReady({ cwd: process.cwd() })
+  const providers = snapshot.entries.flatMap(entry => {
+    if (!entry.enabled || entry.status !== "ready") return []
+    const models = entry.models?.filter(model => model.isSelectable !== false)
+    return models?.length ? [{ ...entry, models }] : []
+  })
+  if (!providers.length) throw new Error("No models available in Paseo")
+  return providers
+}
+
+export async function availableModels() {
+  return (await availableProviders()).flatMap(({ provider, models }) =>
+    models.map(({ id }) => ({ provider, model: id })))
+}
+
 export class ModelPicker extends Container {
   private panels: { title: string, list: SelectList }[] = []
   private index = 0
@@ -60,16 +76,8 @@ export class ModelPicker extends Container {
 
   async pick(current: Model): Promise<Model | undefined> {
     this.addChild(new Text(color.gray("Loading models…"), 2, 0))
-    const snapshot = await Promise.race([
-      api.providers.waitForReady({ cwd: process.cwd() }), this.cancelLoad.promise,
-    ])
-    if (!snapshot) return
-    const providers = snapshot.entries.flatMap(entry => {
-      if (!entry.enabled || entry.status !== "ready") return []
-      const models = entry.models?.filter(model => model.isSelectable !== false)
-      return models?.length ? [{ ...entry, models }] : []
-    })
-    if (!providers.length) throw new Error("No models available in Paseo")
+    const providers = await Promise.race([availableProviders(), this.cancelLoad.promise])
+    if (!providers) return
     const items = providers.map(p => ({ value: p.provider, label: p.label || p.provider }))
     this.addPanel("Provider", items, current.provider, name => {
       const selected = providers.find(p => p.provider === name)

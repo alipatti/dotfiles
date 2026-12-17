@@ -1,4 +1,5 @@
 import assert from "node:assert/strict"
+import childProcess from "node:child_process"
 import { test } from "node:test"
 import { setImmediate } from "node:timers/promises"
 import { stripTerminalSequences } from "@earendil-works/pi-tui"
@@ -38,7 +39,11 @@ async function startTerminal(t, args = []) {
   t.mock.method(status, "refreshPrompt", async () => {})
   const { startChat } = await import("../src/chat.ts")
   await startChat(parseArgs(args))
-  t.after(() => { editor.setText(""); press("\x04") })
+  t.after(() => {
+    if (!editor.onSubmit) return
+    editor.setText("")
+    press("\x04")
+  })
   const render = view => stripTerminalSequences(view.render(100).join("\n"))
   const submit = async text => {
     if (text) editor.setText(text)
@@ -47,6 +52,43 @@ async function startTerminal(t, args = []) {
   }
   return { press, render, submit, release }
 }
+
+test("detach without opening a terminal once Paseo accepts the prompt", async t => {
+  const accepted = Promise.withResolvers()
+  const send = t.mock.fn(() => accepted.promise)
+  const agent = { id: "background", send }
+  t.mock.method(api.workspaces, "create", async () => ({ agents: { create: async () => agent } }))
+  const running = startTerminal(t, ["--background", "review"])
+  await t.waitFor(() => assert.equal(send.mock.callCount(), 1))
+  assert.equal(send.mock.calls[0].arguments[0], "review")
+  assert.equal(daemon.close.mock.callCount(), 0)
+  accepted.resolve()
+  const { release } = await running
+  assert.equal(ui.terminal.start.mock.callCount(), 0)
+  assert.equal(release.mock.callCount(), 0)
+  assert.equal(daemon.close.mock.callCount(), 1)
+})
+
+test("continue a running chat in the background without loading its history", async t => {
+  const agent = { id: "latest", lastUserMessageAt: new Date().toISOString(), status: "running" }
+  const send = t.mock.fn()
+  t.mock.method(api.agents, "list", async () => ({ entries: [{ agent }], pageInfo: {} }))
+  t.mock.method(api.agents, "ref", () => ({ send }))
+  await startTerminal(t, ["--background", "--continue", "review"])
+  assert.deepEqual(send.mock.calls[0].arguments, ["review", { activeTurnBehavior: "steer" }])
+  assert.equal(ui.terminal.start.mock.callCount(), 0)
+})
+
+test("fail when Paseo disconnects before accepting a background prompt", async t => {
+  const previous = process.exitCode
+  t.after(() => { process.exitCode = previous })
+  const report = t.mock.method(console, "error", () => {})
+  const agent = { send: async () => { throw new Error("Connection lost") } }
+  t.mock.method(api.workspaces, "create", async () => ({ agents: { create: async () => agent } }))
+  await startTerminal(t, ["--background", "review"])
+  assert.equal(process.exitCode, 1)
+  assert.match(report.mock.calls[0].arguments[0], /Connection lost/)
+})
 
 test("steer a running turn and show queued messages until Paseo delivers them", async t => {
   let receive, updateQueue
@@ -192,7 +234,8 @@ test("complete commands, change models, compact, and start a fresh chat", async 
     send,
   }))
   t.mock.method(api.workspaces, "create", async () => ({ agents: { create } }))
-  const { press, render, submit, release } = await startTerminal(t)
+  const { press, render, submit, release } = await startTerminal(t, ["--model", "codex/first"])
+  assert.match(render(status), /first/)
   const choose = async (index = 0) => {
     for (let i = 0; i < index; i++) press("\x1b[B")
     press("\r")
@@ -220,7 +263,9 @@ test("complete commands, change models, compact, and start a fresh chat", async 
 
   press("/")
   await t.waitFor(() => assert.ok(editor.isShowingAutocomplete()))
-  for (const command of ["model", "clear", "archive", "resume", "compact"]) assert.ok(render(editor).includes(command))
+  for (const command of ["model", "clear", "archive", "resume", "desktop"]) assert.ok(render(editor).includes(command))
+  for (let i = 0; i < 5; i++) press("\x1b[B")
+  assert.match(render(editor), /compact/)
   assert.doesNotMatch(render(editor), /goal|help|exit/)
   assert.equal(catalog.mock.calls[0].arguments[0].draftConfig.provider, "codex")
   const height = ui.render(100).length
@@ -312,6 +357,45 @@ test("complete commands, change models, compact, and start a fresh chat", async 
   assert.equal(send.mock.calls.at(-1).arguments[0], "fresh")
   receive({ type: "turn_completed" })
 })
+
+for (const ssh of [false, true]) {
+  test(`detach only after the desktop opener succeeds ${ssh ? "over SSH" : "locally"}`, async t => {
+    const env = process.env
+    t.after(() => { process.env = env })
+    process.env = { ...env, SSH_CONNECTION: ssh ? "connected" : "", SSH_CLIENT: "", SSH_TTY: "", KITTY_LISTEN_ON: "" }
+    const open = t.mock.method(childProcess, "execFileSync", () => {})
+    const remote = t.mock.method(childProcess, "spawnSync", () => ({ status: 0 }))
+    t.mock.method(daemon, "getLastServerInfoMessage", () => ({ serverId: "host" }))
+    const agent = {
+      id: "chat", send: t.mock.fn(),
+      queue: { subscribe: () => () => {} },
+      timeline: { subscribe: () => Object.assign(() => {}, { ready: Promise.resolve() }) },
+    }
+    t.mock.method(api.workspaces, "create", async () => ({ agents: { create: async () => agent } }))
+    const { submit, render } = await startTerminal(t)
+    await submit("/desktop")
+    assert.equal(open.mock.callCount(), 0)
+    await submit("work")
+    if (ssh) {
+      await submit("/desktop")
+      assert.equal(remote.mock.callCount(), 0)
+      process.env.KITTY_LISTEN_ON = "unix:/forwarded"
+      remote.mock.mockImplementationOnce(() => ({ status: 1 }))
+    } else open.mock.mockImplementationOnce(() => { throw new Error("No handler") })
+    await submit("/desktop")
+    if (!ssh) assert.match(render(transcript), /No handler/)
+    assert.equal(daemon.close.mock.callCount(), 0)
+    await submit("/desktop")
+    if (ssh) {
+      assert.equal(open.mock.callCount(), 0)
+      const [cmd, args] = remote.mock.calls[1].arguments
+      assert.deepEqual([cmd, ...args.slice(0, 2)], ["kitten", "@", "run"])
+      assert.equal(args.at(-1), "paseo://h/host/agent/chat")
+    } else assert.deepEqual(open.mock.calls[1].arguments[1], ["paseo://h/host/agent/chat"])
+    assert.equal(agent.send.mock.callCount(), 1)
+    assert.equal(daemon.close.mock.callCount(), 1)
+  })
+}
 
 test("archive the workspace only for its last unarchived agent", async t => {
   let receive
@@ -492,6 +576,23 @@ test("show prompts from another client in order and ignore delayed echoes by id"
   const output = render(transcript)
   assert.equal(output.match(/same prompt/g).length, 2)
   assert.match(output, /second prompt.*before.*same prompt.*after.*\[Image\]/s)
+})
+
+test("keep the initial prompt unsent when a model is unavailable", async t => {
+  const create = t.mock.method(api.workspaces, "create", assert.fail)
+  t.mock.method(api.providers, "waitForReady", async () => ({ entries: [] }))
+  const { render } = await startTerminal(t, ["--model", "missing/model", "prompt"])
+  assert.match(render(transcript), /No models available/)
+  assert.match(render(status), /claude-fable-5-2/)
+  assert.equal(create.mock.callCount(), 0)
+})
+
+test("cancel the startup resume picker without sending the prompt", async t => {
+  const pick = t.mock.method(ChatPicker.prototype, "pick", async () => undefined)
+  const create = t.mock.method(api.workspaces, "create", assert.fail)
+  await startTerminal(t, ["--resume", "prompt"])
+  assert.equal(pick.mock.calls[0].arguments[0], false)
+  assert.equal(create.mock.callCount(), 0)
 })
 
 test("continue leaves the composer ready when the folder has no chats", async t => {

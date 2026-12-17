@@ -87,6 +87,7 @@ const localCommands = [
   { name: "clear", description: "Start a fresh conversation" },
   { name: "archive", description: "Archive this conversation and start fresh" },
   { name: "resume", description: "Resume a chat in this folder" },
+  { name: "desktop", description: "Open this chat in Paseo Desktop and detach" },
 ]
 
 class ChatCompletions extends CombinedAutocompleteProvider {

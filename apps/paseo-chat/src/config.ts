@@ -1,7 +1,7 @@
 import type { KeyId, KeybindingsConfig } from "@earendil-works/pi-tui"
 
 export type Model = { provider: string, model: string, thinkingOptionId?: string }
-export const initialModel: Model = { provider: "codex", model: "gpt-6.3-astra" }
+export const initialModel: Model = { provider: "claude", model: "claude-fable-5-2" }
 
 export const keys = {
   interrupt: "ctrl+c",

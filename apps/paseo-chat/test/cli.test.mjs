@@ -15,7 +15,7 @@ test("show help without a terminal or daemon", () => {
 })
 
 test("keep prompt arguments separate from options", () => {
-  assert.deepEqual(parseArgs([]), { resumeLatest: false, prompt: "" })
-  assert.deepEqual(parseArgs(["-c", "explain", "this change"]), { resumeLatest: true, prompt: "explain this change" })
-  assert.deepEqual(parseArgs(["--", "--help"]), { resumeLatest: false, prompt: "--help" })
+  assert.deepEqual(parseArgs([]), { prompt: "" })
+  assert.deepEqual(parseArgs(["-c", "explain", "this change"]), { continue: true, prompt: "explain this change" })
+  assert.deepEqual(parseArgs(["--", "--help"]), { prompt: "--help" })
 })

@@ -1,21 +1,19 @@
 #!/usr/bin/env node
+import childProcess from "node:child_process"
 import { isKeyRelease, isKeyRepeat, matchesKey } from "@earendil-works/pi-tui"
 import type { PaseoAgentTimelineEvent } from "@getpaseo/client"
 import type { AgentPermissionRequest, AgentTimelineItem } from "@getpaseo/protocol/agent-types"
-import { readOptions } from "./cli.ts"
+import { buildAgentDeepLink } from "@getpaseo/protocol/agent-deep-link"
+import { type ChatOptions, readOptions } from "./cli.ts"
 import { ImagePaste } from "./clipboard.ts"
 import { initialModel, keys } from "./config.ts"
 import { daemon } from "./daemon.ts"
-import { ModelPicker } from "./model.ts"
+import { availableModels, ModelPicker } from "./model.ts"
 import { Permission } from "./permissions.ts"
 import { ChatPicker } from "./resume.ts"
-import { mode, recentHistory, Session, type SessionHandlers, target, upload } from "./session.ts"
+import { recentHistory, Session, type SessionHandlers, target, upload } from "./session.ts"
 import { clean, color } from "./style.ts"
 import { activity, composer, editor, queueLines, Spinner, status, transcript, ui } from "./ui.ts"
-
-function warn(error: unknown) {
-  transcript.message(color.red(clean(String(error))))
-}
 
 function expansionKey(data: string) {
   if (matchesKey(data, keys.toggleTools)) return "calls"
@@ -23,7 +21,29 @@ function expansionKey(data: string) {
   if (matchesKey(data, keys.toggleAgents)) return "agents"
 }
 
-export async function startChat({ resumeLatest = false, prompt = "" } = {}) {
+async function findModel(id: string) {
+  const model = (await availableModels()).find(m => target(m) === id)
+  if (!model) throw new Error("Unknown Paseo model: " + id)
+  return model
+}
+
+async function sendBackground(prompt: string, options: ChatOptions) {
+  const session = new Session()
+  const model = options.model ? await findModel(options.model) : undefined
+  if (!options.continue) {
+    const agent = await session.create(prompt, model ?? initialModel)
+    return agent.send(prompt)
+  }
+  const chat = await new ChatPicker().pick(true)
+  if (!chat) return
+  const agent = session.select(chat)
+  if (model) await session.configure(model)
+  if (chat.activeTurn || chat.status === "running") return agent.send(prompt, { activeTurnBehavior: "steer" })
+  await session.send(agent, prompt, model)
+}
+
+export async function startChat(options: ChatOptions = {}) {
+  const { background, prompt = "" } = options
   let session!: Session
   let model = initialModel
   let picker: ModelPicker | ChatPicker | undefined
@@ -33,6 +53,12 @@ export async function startChat({ resumeLatest = false, prompt = "" } = {}) {
   let refreshing: PaseoAgentTimelineEvent[] | undefined
   let withdrawing = false
   const permissions = new Map<string, Permission>()
+
+  function warn(error: unknown) {
+    if (!background) return transcript.message(color.red(clean(String(error))))
+    console.error(clean(String(error)))
+    process.exitCode = 1
+  }
 
   function receiveImage(data: string) {
     try {
@@ -289,11 +315,16 @@ export async function startChat({ resumeLatest = false, prompt = "" } = {}) {
     }
   }
 
-  async function chooseModel() {
-    picker = new ModelPicker()
-    showActivity()
+  async function chooseModel(id?: string) {
+    editor.disableSubmit = true
     try {
-      const choice = await picker.pick(model)
+      let choice
+      if (id) choice = await findModel(id)
+      else {
+        picker = new ModelPicker()
+        showActivity()
+        choice = await picker.pick(model)
+      }
       if (!choice) return
       const notice = await session.configure(choice)
       if (notice) transcript.message(color.yellow(clean(notice)))
@@ -302,6 +333,7 @@ export async function startChat({ resumeLatest = false, prompt = "" } = {}) {
       editor.setCommandSource(model, live?.id)
       status.select(model)
       transcript.message(color.gray("Model · " + target(model) + (session.agent && !live ? " · switches on next message" : "")))
+      return true
     } finally {
       picker = undefined
       showActivity()
@@ -339,10 +371,27 @@ export async function startChat({ resumeLatest = false, prompt = "" } = {}) {
     const { text, draft, display, restore } = editor.takeAttachments(prompt)
     if (!text && !draft.length) return
     if (!draft.length) {
-      function whenIdle(command: () => void | Promise<void>) {
+      function whenIdle(command: () => void | Promise<unknown>) {
         if (!turn) return command()
         restore()
         return transcript.message(color.dim("Wait for the turn to finish before running this command"))
+      }
+      if (text === "/desktop") {
+        if (!session.agent) return warn("Send a message or resume a chat first")
+        const serverId = daemon.getLastServerInfoMessage()?.serverId
+        if (!serverId) return warn("Missing Paseo server ID")
+        const url = buildAgentDeepLink({ serverId, agentId: session.agent.id })
+        if (process.env.SSH_CONNECTION || process.env.SSH_CLIENT || process.env.SSH_TTY) {
+          if (!process.env.KITTY_LISTEN_ON) return
+          const opener = 'if [ "$(uname)" = Darwin ]; then exec open "$1"; else exec xdg-open "$1"; fi'
+          const result = childProcess.spawnSync("kitten", ["@", "run", "--", "sh", "-c", opener, "sh", url], {
+            stdio: "ignore", timeout: 5000,
+          })
+          if (result.status !== 0) return
+        } else {
+          childProcess.execFileSync(process.platform === "darwin" ? "open" : "xdg-open", [url], { stdio: "pipe" })
+        }
+        return exit()
       }
       if (text === "/clear") return whenIdle(clearChat)
       if (text === "/archive") return whenIdle(archive)
@@ -386,13 +435,9 @@ export async function startChat({ resumeLatest = false, prompt = "" } = {}) {
       const attachments = draft.length ? await upload(draft, signal) : []
       signal.throwIfAborted()
       current.preparation = undefined
-      if (model.provider !== session.provider) {
-        await daemon.switchAgentProvider(agent.id, { ...model, modeId: mode(model), text, attachments, messageId })
-        session.provider = model.provider
-        editor.setCommandSource(model, agent.id)
-      } else {
-        await agent.send(text, { messageId, ...(attachments.length ? { attachments } : {}) })
-      }
+      const switching = model.provider !== session.provider
+      await session.send(agent, text, model, messageId, attachments)
+      if (switching) editor.setCommandSource(model, agent.id)
       if (turn === current) showActivity()
     } catch (error) {
       if (turn !== current) return
@@ -441,7 +486,10 @@ export async function startChat({ resumeLatest = false, prompt = "" } = {}) {
     stopStatus()
     ui.stop()
     void daemon.close()
-    if (error) console.error("Paseo disconnected", clean(String(error)))
+    if (error) {
+      console.error("Paseo disconnected", clean(String(error)))
+      if (background) process.exitCode = 1
+    }
   }
 
   function handleKey(data: string) {
@@ -485,10 +533,20 @@ export async function startChat({ resumeLatest = false, prompt = "" } = {}) {
     } else {
       console.error(`Could not connect to Paseo (${reason}).`)
     }
-    console.error("Check the service with `systemctl status paseo.service`.")
     process.exitCode = 1
     await daemon.close()
     return
+  }
+  if (options.listModels || (background && (!options.resume || !prompt.trim()))) {
+    try {
+      if (options.listModels) {
+        for (const model of await availableModels()) console.log(target(model))
+      } else if (prompt.trim()) await sendBackground(prompt.trim(), options)
+    } catch (error) {
+      console.error(clean(String(error)))
+      process.exitCode = 1
+    }
+    return daemon.close()
   }
   clearChat()
   showActivity()
@@ -500,10 +558,18 @@ export async function startChat({ resumeLatest = false, prompt = "" } = {}) {
   const stopStatus = status.start(() => turn !== undefined)
   let stopConnection: (() => void) | undefined
   stopConnection = daemon.subscribeConnectionStatus(state => {
-    if (state.status === "disconnected") exit(state.reason)
+    if (state.status === "disconnected") exit(state.reason || "Connection lost")
   })
-  if (resumeLatest) await resume(true)
-  if (prompt && (!resumeLatest || session.agent)) await send(prompt)
+  try {
+    if (options.continue || options.resume) {
+      await resume(options.continue)
+      if (!session.agent) return
+    }
+    if (options.model && !await chooseModel(options.model).catch(warn)) return
+    if (prompt) await send(prompt)
+  } finally {
+    if (background) exit()
+  }
 }
 
 if (import.meta.main) {

@@ -26,12 +26,14 @@ test("explain connection failures before starting the terminal", async t => {
   await startChat()
   assert.equal(process.exitCode, 1)
   assert.match(report.mock.calls[0].arguments[0], /Paseo isn't ready yet .*503.*Try again/)
-  assert.match(report.mock.calls[1].arguments[0], /systemctl status paseo.service/)
 
   connect.mock.mockImplementation(async () => { throw new Error("connect ECONNREFUSED 127.0.0.1:6767") })
   await startChat()
-  assert.match(report.mock.calls[2].arguments[0], /Could not connect to Paseo .*ECONNREFUSED/)
-  assert.equal(close.mock.callCount(), 2)
+  assert.match(report.mock.calls[1].arguments[0], /Could not connect to Paseo .*ECONNREFUSED/)
+  await startChat({ background: true, prompt: "review" })
+  assert.deepEqual(report.mock.calls[2].arguments, report.mock.calls[1].arguments)
+  assert.equal(connect.mock.callCount(), 3)
+  assert.equal(close.mock.callCount(), 3)
 })
 
 test("replace starship fill with a bar only when both sides have content", () => {

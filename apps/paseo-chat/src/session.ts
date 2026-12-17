@@ -65,28 +65,49 @@ export class Session {
     return notice?.message
   }
 
-  async open(prompt: string, model: Model, signal: AbortSignal, handlers: SessionHandlers) {
+  async send(agent: PaseoAgentHandle, text: string, model?: Model, messageId = crypto.randomUUID(),
+    attachments: Awaited<ReturnType<typeof upload>> = []) {
+    if (model && model.provider !== this.provider) {
+      await daemon.switchAgentProvider(agent.id, { ...model, modeId: mode(model), text, attachments, messageId })
+      this.provider = model.provider
+    } else {
+      await agent.send(text, { messageId, ...(attachments.length ? { attachments } : {}) })
+    }
+  }
+
+  async create(prompt: string, model: Model, signal?: AbortSignal) {
     this.workspace ??= await api.workspaces.create({
       source: { kind: "directory", path: process.cwd() },
       firstAgentContext: { prompt },
     })
-    signal.throwIfAborted()
+    signal?.throwIfAborted()
     if (!this.created) {
       this.created = await this.workspace.agents.create({
         config: { provider: target(model), thinkingOptionId: model.thinkingOptionId, modeId: mode(model) },
       })
       this.provider = model.provider
     }
-    await this.attach(this.created, signal, handlers, false)
-    this.stopStatus = handlers.watch(this.created.id)
+    return this.created
+  }
+
+  async open(prompt: string, model: Model, signal: AbortSignal, handlers: SessionHandlers) {
+    const agent = await this.create(prompt, model, signal)
+    await this.attach(agent, signal, handlers, false)
+    this.stopStatus = handlers.watch(agent.id)
+    return agent
+  }
+
+  select(chat: PaseoAgent) {
+    this.created = api.agents.ref(chat)
+    this.provider = chat.provider
     return this.created
   }
 
   async resume(chat: PaseoAgent, signal: AbortSignal, handlers: SessionHandlers) {
-    this.created = api.agents.ref(chat)
-    await this.attach(this.created, signal, handlers, true)
+    const agent = this.select(chat)
+    await this.attach(agent, signal, handlers, true)
     try {
-      const history = await recentHistory(this.created)
+      const history = await recentHistory(agent)
       signal.throwIfAborted()
       this.provider = history.agent?.provider ?? chat.provider
       this.stopStatus = handlers.watch(chat.id)
@@ -131,7 +152,7 @@ export class Session {
 }
 
 // agy's daemon default is full access. match the subagent preset instead.
-export function mode(model: Model) {
+function mode(model: Model) {
   return model.provider === "antigravity" ? "accept-edits" : undefined
 }
 
