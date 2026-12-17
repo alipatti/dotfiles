@@ -1,4 +1,7 @@
 import assert from "node:assert/strict"
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { pathToFileURL } from "node:url"
 import { test } from "node:test"
 import { setImmediate } from "node:timers/promises"
 import { CURSOR_MARKER, ProcessTerminal, stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui"
@@ -672,4 +675,24 @@ test("expand full tool output across updates and turns", () => {
   assert.doesNotMatch(render(), /line 35|Waiting for output/)
   chat.toggle("calls")
   assert.doesNotMatch(render(), /Read notes/)
+})
+
+test("render streamed local PNGs between replies with Kitty graphics", t => {
+  const dir = mkdtempSync(tmpdir() + "/chat-")
+  t.after(() => rmSync(dir, { recursive: true }))
+  const file = pathToFileURL(dir + "/a plot.png")
+  const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+  writeFileSync(file, png, "base64")
+  const chat = new Transcript(() => {})
+  chat.assistant("before\n\n![Image](")
+  chat.assistant(file.href + ")\n\nafter")
+  chat.assistant("\n\n![missing](" + file.href + ".png)")
+  const lines = chat.render(160).filter(line => line.trim())
+  assert.match(lines[0], /before/)
+  const placement = /^( *)\x1b_G[^;]*,c=(\d+),r=(\d+)/.exec(lines[1])
+  assert.ok(placement && lines[1].includes(png))
+  assert.ok(Number(placement[2]) <= 60 && Number(placement[3]) <= 18)
+  assert.equal(placement[1].length, Math.floor((160 - Number(placement[2])) / 2))
+  assert.match(lines[2], /after/)
+  assert.equal(stripTerminalSequences(lines.at(-1)).trim(), `[File ${dir}/a plot.png.png not found]`)
 })

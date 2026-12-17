@@ -2,7 +2,7 @@ import {
   CombinedAutocompleteProvider,
   Container, Editor, KeybindingsManager, Loader, ProcessTerminal,
   getKeybindings, SelectList, type SelectItem, type SelectListLayoutOptions,
-  type SlashCommand, truncateToWidth, setKeybindings, TUI_KEYBINDINGS,
+  type SlashCommand, truncateToWidth, setCapabilityOverrides, setKeybindings, TUI_KEYBINDINGS,
 } from "@earendil-works/pi-tui"
 import type { PaseoAgentQueueState } from "@getpaseo/client"
 import { editorKeys, initialModel, keys, type Model } from "./config.ts"
@@ -125,6 +125,7 @@ class ChatCompletions extends CombinedAutocompleteProvider {
   }
 }
 
+setCapabilityOverrides({ images: "kitty" })
 setKeybindings(new KeybindingsManager(TUI_KEYBINDINGS, editorKeys))
 
 export const ui = new ChatScreen(new ProcessTerminal(), true)

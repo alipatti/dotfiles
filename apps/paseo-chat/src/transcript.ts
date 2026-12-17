@@ -1,7 +1,36 @@
-import { Container, Text } from "@earendil-works/pi-tui"
+import { readFileSync, statSync } from "node:fs"
+import { Container, getPngDimensions, Image, Spacer, Text } from "@earendil-works/pi-tui"
 import { clean, color, markdown, prompt } from "./style.ts"
 import type { Subagent } from "./subagents.ts"
 import { ToolGroup, type Detail, type Tool } from "./tools.ts"
+
+class CenteredImage extends Image {
+  override render(width: number) {
+    const [first, ...rest] = super.render(width)
+    // kitty's c parameter gives the actual width after scaling to fit the height.
+    const columns = Number(/,c=(\d+)/.exec(first)?.[1] ?? width)
+    return [" ".repeat(Math.floor((width - columns) / 2)) + first, ...rest]
+  }
+}
+
+function localImage(source: string) {
+  try {
+    const file = new URL(source)
+    const stat = statSync(file)
+    if (!stat.isFile() || stat.size > 20 * 1024 * 1024) return
+    const data = readFileSync(file, "base64")
+    const size = getPngDimensions(data)
+    if (size?.widthPx && size.heightPx) {
+      return new CenteredImage(data, "image/png", { fallbackColor: color.dim }, {
+        maxWidthCells: 60, maxHeightCells: 18,
+      }, size)
+    }
+  } catch (error) {
+    if (error instanceof Error && "code" in error && error.code === "ENOENT" && "path" in error) {
+      return new Text(color.dim(`[File ${clean(String(error.path))} not found]`), 2, 0)
+    }
+  }
+}
 
 export class Transcript extends Container {
   private redraw: () => void
@@ -97,6 +126,28 @@ export class Transcript extends Container {
   }
 
   private reply() {
+    let block = this.replyText()
+    let text = ""
+    return (chunk: string) => {
+      text += chunk
+      // paseo sends viewed images as standalone markdown, sometimes split across chunks.
+      let start = 0
+      for (const match of text.matchAll(/^!\[[^\]\n]*\]\((file:\/\/\/[^\n]+?\.png)\)$/gim)) {
+        const image = localImage(match[1])
+        if (!image) continue
+        block.setText(clean(text.slice(start, match.index).trimEnd()))
+        this.addChild(new Spacer(1))
+        this.addChild(image)
+        block = this.replyText()
+        start = match.index + match[0].length
+      }
+      if (start) text = text.slice(start).trimStart()
+      block.setText(clean(text))
+      this.redraw()
+    }
+  }
+
+  private replyText() {
     const block = markdown("", 2)
     this.addChild({
       invalidate: () => block.invalidate(),
@@ -106,11 +157,6 @@ export class Transcript extends Container {
         return ["", color.whiteBright("● ") + first.slice(2), ...rest]
       },
     })
-    let text = ""
-    return (chunk: string) => {
-      text += chunk
-      block.setText(clean(text))
-      this.redraw()
-    }
+    return block
   }
 }
