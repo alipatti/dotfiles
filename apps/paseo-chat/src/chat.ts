@@ -308,6 +308,16 @@ export async function startChat({ resumeLatest = false, prompt = "" } = {}) {
     }
   }
 
+  async function archive() {
+    editor.disableSubmit = true
+    try {
+      await session.archive()
+      clearChat()
+    } finally {
+      showActivity()
+    }
+  }
+
   async function compact(text: string) {
     if (!session.agent) return transcript.message(color.gray("Nothing to compact yet"))
     if (session.provider !== model.provider) return transcript.message(color.gray("Send a message to switch providers before compacting"))
@@ -335,6 +345,7 @@ export async function startChat({ resumeLatest = false, prompt = "" } = {}) {
         return transcript.message(color.dim("Wait for the turn to finish before running this command"))
       }
       if (text === "/clear") return whenIdle(clearChat)
+      if (text === "/archive") return whenIdle(archive)
       if (text === "/resume") return whenIdle(resume)
       if (text === "/model") return whenIdle(chooseModel)
       if (/^\/compact(?:\s|$)/.test(text)) return whenIdle(() => compact(text))

@@ -38,6 +38,24 @@ export class Session {
     this.stopStatus = undefined
   }
 
+  async archive() {
+    const agent = this.agent
+    if (!agent) return
+    const workspaceId = agent.workspaceId ?? this.workspace?.id
+    if (workspaceId) {
+      const { entries } = await api.agents.list({
+        filter: { workspaceId, includeArchived: false },
+        page: { limit: 2 },
+      })
+      if (entries.length === 1 && entries[0].agent.id === agent.id) {
+        const { error } = await api.workspaces.archive(workspaceId)
+        if (error) throw new Error(error)
+        return
+      }
+    }
+    await agent.archive()
+  }
+
   async configure(choice: Model) {
     if (!this.created || this.provider !== choice.provider) return
     const notice = await daemon.applyAgentConfig(this.created.id, {

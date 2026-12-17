@@ -85,6 +85,7 @@ const slashCommand = /^\/[^\s/]*$/
 const localCommands = [
   { name: "model", description: "Choose provider, model, and reasoning effort" },
   { name: "clear", description: "Start a fresh conversation" },
+  { name: "archive", description: "Archive this conversation and start fresh" },
   { name: "resume", description: "Resume a chat in this folder" },
 ]
 

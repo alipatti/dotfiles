@@ -220,7 +220,7 @@ test("complete commands, change models, compact, and start a fresh chat", async 
 
   press("/")
   await t.waitFor(() => assert.ok(editor.isShowingAutocomplete()))
-  for (const command of ["model", "clear", "resume", "compact", "review"]) assert.ok(render(editor).includes(command))
+  for (const command of ["model", "clear", "archive", "resume", "compact"]) assert.ok(render(editor).includes(command))
   assert.doesNotMatch(render(editor), /goal|help|exit/)
   assert.equal(catalog.mock.calls[0].arguments[0].draftConfig.provider, "codex")
   const height = ui.render(100).length
@@ -231,6 +231,7 @@ test("complete commands, change models, compact, and start a fresh chat", async 
     assert.equal(ui.render(100).length, height)
   }
   assert.doesNotMatch(render(editor), /resume/)
+  assert.match(render(editor), /review/)
   press("\t")
   assert.equal(editor.getText(), "/review ")
   press("\x1b[200~the changes\x1b[201~")
@@ -240,7 +241,7 @@ test("complete commands, change models, compact, and start a fresh chat", async 
   assert.equal(create.mock.calls[0].arguments[0].config.thinkingOptionId, "low")
   receive({ type: "turn_completed" })
 
-  press("/")
+  for (const key of "/liv") press(key)
   await t.waitFor(() => assert.match(render(editor), /live-skill/))
   assert.equal(catalog.mock.calls.at(-1).arguments[0].agentId, "agent")
   press("\x03")
@@ -310,6 +311,44 @@ test("complete commands, change models, compact, and start a fresh chat", async 
   assert.equal(create.mock.calls[1].arguments[0].config.provider, "antigravity/second")
   assert.equal(send.mock.calls.at(-1).arguments[0], "fresh")
   receive({ type: "turn_completed" })
+})
+
+test("archive the workspace only for its last unarchived agent", async t => {
+  let receive
+  const agent = {
+    id: "chat", workspaceId: "workspace", archive: t.mock.fn(), send: t.mock.fn(),
+    queue: { subscribe: () => () => {} },
+    timeline: { subscribe(handler) {
+      receive = event => handler({ event })
+      return Object.assign(() => {}, { ready: Promise.resolve() })
+    } },
+  }
+  t.mock.method(api.workspaces, "create", async () => ({ agents: { create: async () => agent } }))
+  const archive = t.mock.method(api.workspaces, "archive", async () => ({ error: null }))
+  const entries = [{ agent }]
+  const list = t.mock.method(api.agents, "list", async () => ({ entries }))
+  const { submit, render } = await startTerminal(t, ["start"])
+  await submit("/archive")
+  assert.equal(list.mock.callCount(), 0)
+  receive({ type: "turn_completed" })
+
+  archive.mock.mockImplementationOnce(async () => ({ error: "Archive failed" }))
+  await submit("/archive")
+  assert.match(render(transcript), /Archive failed/)
+  assert.equal(editor.disableSubmit, false)
+  await submit("/archive")
+  assert.deepEqual(list.mock.calls[0].arguments[0].filter, { workspaceId: "workspace", includeArchived: false })
+  assert.deepEqual(archive.mock.calls[1].arguments, ["workspace"])
+  assert.equal(agent.archive.mock.callCount(), 0)
+  assert.equal(render(transcript), "")
+
+  entries.push({ agent: { id: "other" } })
+  await submit("next")
+  receive({ type: "turn_completed" })
+  await submit("/archive")
+  assert.equal(agent.archive.mock.callCount(), 1)
+  assert.equal(archive.mock.callCount(), 2)
+  assert.equal(render(transcript), "")
 })
 
 test("continue and resume use Paseo history and send to the selected agent", async t => {
