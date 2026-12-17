@@ -74,13 +74,12 @@ in
               Omit workspaceId to share the workspace.
               Default to the models and modes below.
 
-              | provider | settings.modeId |
-              | --- | --- |
-              | codex/${programs.codex.settings.model} | auto-review |
-              | claude/${programs.claude-code.settings.model} | auto |
-              | antigravity/${agyModel} | accept-edits |
+              | provider | settings.modeId | default for |
+              | --- | --- | --- |
+              | codex/${programs.codex.settings.model} | auto-review | coding, implementation, long tasks |
+              | claude/${programs.claude-code.settings.model} | auto | architecture, brainstorming |
+              | antigravity/${agyModel} | accept-edits | -- |
 
-              Default to your own provider for most tasks.
               Use a variety of providers when doing a task where diversity of opinion is helpful (e.g. brainstorming, review).
               Run independent tasks in parallel and wait for completion notifications instead of polling.
             '';
