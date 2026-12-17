@@ -497,7 +497,7 @@ export async function startChat({ resumeLatest = false, prompt = "" } = {}) {
     if (!isKeyRelease(data) && handleKey(data)) return { consume: true }
   })
   ui.start()
-  const stopStatus = status.start()
+  const stopStatus = status.start(() => turn !== undefined)
   let stopConnection: (() => void) | undefined
   stopConnection = daemon.subscribeConnectionStatus(state => {
     if (state.status === "disconnected") exit(state.reason)

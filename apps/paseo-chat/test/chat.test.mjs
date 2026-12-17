@@ -6,7 +6,7 @@ import { mockTerminal } from "./terminal.mjs"
 import { api, daemon } from "../src/daemon.ts"
 import { Permission } from "../src/permissions.ts"
 import { ChatScreen } from "../src/screen.ts"
-import { formatPrompt } from "../src/status.ts"
+import { formatPrompt, Status } from "../src/status.ts"
 import { providerChild } from "../src/subagents.ts"
 import { Transcript } from "../src/transcript.ts"
 import { agentLabel } from "../src/tools.ts"
@@ -37,6 +37,28 @@ test("replace starship fill with a bar only when both sides have content", () =>
   const line = formatPrompt(left + right + "\n❯")
   assert.equal(line, "my project | main +3 -1")
   assert.equal(formatPrompt(left + "\n❯"), "my project")
+})
+
+test("refresh the shell prompt during active turns and stop on exit", t => {
+  t.mock.timers.enable({ apis: ["setInterval"] })
+  t.mock.method(api, "observeEvents", () => ({ subscribe() {}, release() {} }))
+  t.mock.method(daemon, "listUsageReports", async () => ({ reports: [] }))
+  const footer = new Status({ requestRender() {} })
+  const refresh = t.mock.method(footer, "refreshPrompt", async () => {})
+  let active = false
+  const stop = footer.start(() => active)
+  t.mock.timers.tick(3_000)
+  assert.equal(refresh.mock.callCount(), 1)
+  active = true
+  t.mock.timers.tick(6_000)
+  assert.equal(refresh.mock.callCount(), 3)
+  active = false
+  t.mock.timers.tick(3_000)
+  assert.equal(refresh.mock.callCount(), 3)
+  active = true
+  stop()
+  t.mock.timers.tick(3_000)
+  assert.equal(refresh.mock.callCount(), 3)
 })
 
 test("pull scrollback into the gap after a panel shrinks in kitty", t => {

@@ -61,6 +61,7 @@ function usage(entry: UsageReportEntry) {
 export class Status extends Text {
   private ui: TUI
   private prompt = ""
+  private pendingPrompt?: Promise<string>
   private selection = initialModel
   private context = ""
   private reports = new Map<string, UsageReportEntry>()
@@ -79,7 +80,14 @@ export class Status extends Text {
   }
 
   async refreshPrompt() {
-    this.prompt = await starship().catch(() => process.cwd())
+    const request = starship().catch(() => process.cwd())
+    this.pendingPrompt = request
+    const prompt = await request
+    // a turn can finish while a periodic refresh is still running.
+    if (this.pendingPrompt !== request) return
+    this.pendingPrompt = undefined
+    if (prompt === this.prompt) return
+    this.prompt = prompt
     this.ui.requestRender()
   }
 
@@ -124,8 +132,11 @@ export class Status extends Text {
     this.ui.requestRender()
   }
 
-  start() {
+  start(turnActive: () => boolean) {
     void this.refreshPrompt()
+    const promptTimer = setInterval(() => {
+      if (turnActive() && !this.pendingPrompt) void this.refreshPrompt()
+    }, 3_000)
     const usage = api.observeEvents(["status.usage_report_changed"])
     usage.subscribe({
       snapshot() {},
@@ -153,6 +164,8 @@ export class Status extends Text {
       if (++minutes % 5 === 0) void refresh()
     }, 60_000)
     return () => {
+      clearInterval(promptTimer)
+      this.pendingPrompt = undefined
       clearInterval(timer)
       void usage.release()
     }
