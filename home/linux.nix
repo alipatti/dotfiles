@@ -1,4 +1,4 @@
-{ config, pkgs, ... }:
+{ self, pkgs, ... }:
 {
   imports = [ ../config ];
 
@@ -7,6 +7,7 @@
     slack
     spotify
     prismlauncher
+    self.inputs.paseo.packages.${stdenv.hostPlatform.system}.desktop # same revision as the daemon
     wl-clipboard # clipboard for the tailscale systray
     gcc # rustup toolchains and uv sdists need a c compiler
   ];
@@ -18,6 +19,12 @@
       "x-scheme-handler/http" = "firefox.desktop";
       "x-scheme-handler/https" = "firefox.desktop";
     };
+  };
+
+  # paseo desktop uses the systemd daemon. it replaces this link when it saves settings
+  xdg.configFile."Paseo/desktop-settings.json" = {
+    force = true;
+    text = builtins.toJSON { settings.daemon.manageBuiltInDaemon = false; };
   };
 
   services.tailscale-systray.enable = true;
