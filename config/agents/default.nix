@@ -1,10 +1,14 @@
 {
+  self,
   config,
   lib,
   pkgs,
   ...
 }:
 let
+  # not codex: it would build from source
+  llm-agents = self.inputs.llm-agents.packages.${pkgs.stdenv.hostPlatform.system};
+
   # mirror claude's explicit-only flag for codex
   skills = pkgs.runCommand "agent-skills" { } ''
     cp -r ${./skills} "$out"
@@ -56,6 +60,7 @@ in
 
   programs.antigravity-cli = {
     enable = true;
+    package = llm-agents.antigravity-cli;
     mutableSettings = true; # keep trusted workspaces local
     settings = {
       model = "Gemini 4 Hydrogen";
@@ -68,6 +73,7 @@ in
   # to it, so toggles made through /config or /plugin have to be added here
   programs.claude-code = {
     enable = true;
+    package = llm-agents.claude-code;
     settings = {
       model = "claude-fable-5-2";
       effortLevel = "medium";
