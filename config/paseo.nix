@@ -9,7 +9,7 @@
 let
   inherit (config) programs;
   json = pkgs.formats.json { };
-  kitten = "${../../apps/paseo-chat/paseo.py}";
+  kitten = "${../apps/paseo-chat/paseo.py}";
   # the daemon at the revision in flake.lock, same as fridge's
   paseo = self.inputs.paseo.packages.${pkgs.stdenv.hostPlatform.system}.default;
 in
@@ -108,7 +108,7 @@ in
 
     # the desktop app connects to this daemon instead of starting its own
     # (manageBuiltInDaemon is off in its settings)
-    launchd.agents.paseo = lib.mkIf pkgs.stdenv.hostPlatform.isDarwin {
+    launchd.agents.paseo = {
       enable = true;
       config = {
         ProgramArguments = [
