@@ -1,19 +1,21 @@
-# smb://fridge/<user>
+# smb://guest@fridge/ali
 {
   services.samba = {
     enable = true;
     settings = {
-      # macos client support
       global = {
+        # no password: everyone is a guest, and guests are ali
+        "map to guest" = "bad user";
+        "guest account" = "ali";
+        # macos client support
         "vfs objects" = "catia fruit streams_xattr";
         "fruit:metadata" = "stream";
         "fruit:posix_rename" = "yes";
       };
-      # NOTE: add user with `sudo smbpasswd -a ali`
-      homes = {
-        browseable = "no"; # list as username, not "homes"
+      ali = {
+        path = "/home/ali";
         "read only" = "no";
-        "valid users" = "%S"; # only the owner
+        "guest ok" = "yes";
       };
     };
   };
