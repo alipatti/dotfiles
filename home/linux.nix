@@ -21,12 +21,6 @@
     };
   };
 
-  # paseo desktop uses the systemd daemon. it replaces this link when it saves settings
-  xdg.configFile."Paseo/desktop-settings.json" = {
-    force = true;
-    text = builtins.toJSON { settings.daemon.manageBuiltInDaemon = false; };
-  };
-
   services.tailscale-systray.enable = true;
 
   dconf.settings = {

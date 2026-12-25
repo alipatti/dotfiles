@@ -107,7 +107,6 @@ in
       };
 
     # the desktop app connects to this daemon instead of starting its own
-    # (manageBuiltInDaemon is off in its settings)
     launchd.agents.paseo = {
       enable = true;
       config = {
