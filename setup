@@ -22,14 +22,13 @@ if [ "$(uname)" = Darwin ]; then
         . /nix/var/nix/profiles/default/etc/profile.d/nix-daemon.sh
     fi
 
-    if command -v darwin-rebuild >/dev/null; then
-        sudo darwin-rebuild switch --flake ".#$host"
-    else
-        sudo nix run --inputs-from . nix-darwin#darwin-rebuild -- switch --flake ".#$host"
-    fi
+    # nh shows a package diff and asks for sudo itself
+    nix run --inputs-from . nixpkgs#nh -- darwin switch . -H "$host"
 
 elif [ -f /etc/NIXOS ]; then
-    sudo nixos-rebuild switch --flake ".#$host"
+    # a fresh install has no flakes enabled yet
+    export NIX_CONFIG="experimental-features = nix-command flakes"
+    nix run --inputs-from . nixpkgs#nh -- os switch . -H "$host"
     # switch only restarts the home-manager unit when the generation changes,
     # so rerun it to restore links that went missing since the last change
     sudo systemctl restart "home-manager-$USER.service"
