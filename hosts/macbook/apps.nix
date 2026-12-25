@@ -12,7 +12,7 @@
     zoom-us
     spotify
     whatsapp-for-mac
-    # same revision as the daemons in config/paseo and on fridge
+    # same revision as the daemons in config/paseo.nix and on fridge
     # TODO: use pkgs.paseo-desktop once https://github.com/NixOS/nixpkgs/pull/587943 merges
     self.inputs.paseo.packages.${stdenv.hostPlatform.system}.desktop
 

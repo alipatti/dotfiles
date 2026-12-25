@@ -13,7 +13,7 @@
     hostnames = [ "paseo.fridge.alipatti.com" ];
     relay.enable = false;
     environment.PASEO_WEB_UI_ENABLED = "true";
-    # replaces ~/.paseo/config.json on each start. see config/paseo
+    # replaces ~/.paseo/config.json on each start. see config/paseo.nix
     inherit (config.home-manager.users.ali.paseo) settings;
   };
 }

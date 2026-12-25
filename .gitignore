@@ -1,10 +1,6 @@
 *.local.*
 __pycache__
 
-# claude's synced skills, and where they go once syncing is disabled
-home/programs/agents/skills/synced
-home/programs/agents/skills/.trash
-
 # binary spell files from nvim
 *.spl
 
