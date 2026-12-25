@@ -25,9 +25,9 @@
 
   networking.hostName = "pi";
   # reachable as <hostname>.local
-  services.avahi.publish = {
-    enable = true;
-    addresses = true;
+  services.avahi.settings.publish = {
+    disable-publishing = false;
+    publish-addresses = true;
   };
 
   # log in automatically at the console and require a key over ssh
