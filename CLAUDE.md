@@ -26,3 +26,8 @@
 Before handing off, check that `nix flake check`
 (builds this system)
 and `nix flake check --all-systems --no-build` (evaluates the rest) pass.
+
+## Tools
+
+- Do not recommend manual installation.
+- Recommend homebrew only as a last resort.
