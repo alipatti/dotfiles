@@ -14,8 +14,6 @@
     docker-client
     docker-compose
     docker-buildx
-    lima-additional-guestagents
-    qemu
   ];
 
   programs.docker-cli = {
@@ -30,6 +28,8 @@
     enable = true;
     # don't start vm at launch. hogs memory.
     profiles.default.isService = false;
+    # x86 images run through rosetta instead of emulation
+    profiles.default.settings.rosetta = true;
   };
 
   home.file = {
