@@ -5,9 +5,13 @@
 - `hosts/<host>/`: system config per machine.
 - `home/`: home-manager entry points.
   `default.nix` is shared,
-  and `<platform>.nix` picks modules from `config/`.
+  and `<platform>.nix` holds settings for one platform.
 - `config/`: home-manager modules, one per program
   (`x.nix`, or `x/default.nix` with its files beside it).
+  `darwin.nix` and `linux.nix` import all of them,
+  and `server.nix` picks a subset.
+  Guard platform-specific settings with `lib.mkIf`
+  (home-manager already ignores `launchd.agents` off macOS).
 - `apps/`: software written here (CLI or GUI).
 - `libraries/`: source imported by other code or documents.
 
